@@ -80,6 +80,7 @@ async function getToken(email, password) {
 }
 
 // Kontrol için pazaryeri ve durum DEĞERLERİNİ sayılarıyla yazar (kişisel veri içermez)
+const finalSg = new Map();
 const seenSummary = { mp: new Map(), st: new Map(), combo: new Map(), stf: new Map(), istf: new Map(), noItems: 0, noCustomer: 0, total: 0 };
 // Durumla ilgili TÜM alanların değerleri sayılır (hangi alanın iade/iptali gösterdiğini bulmak için).
 // Serbest metin olabilecek alanlar (not, açıklama, sebep) ve uzun değerler alınmaz: kişisel veri yazdırılmaz.
@@ -121,6 +122,7 @@ function printSummary() {
   log(`Pazaryeri eşleştirmesi (Entegra değeri → rapordaki ad):\n${top(seenSummary.mp)}`);
   log(`Durum eşleştirmesi (Entegra değeri → grup):\n${top(seenSummary.st)}`);
   const top60 = (m) => [...m].sort((a, b) => a[0].localeCompare(b[0], 'tr')).slice(0, 80).map(([k, v]) => `    ${k}: ${v}`).join('\n');
+  if (finalSg.size) log(`Rapordaki sonuç (Entegra kodu 9 = iade/iptal dahil): ${['teslim', 'kargo', 'yeni', 'kismi', 'iade', 'iptal'].filter((k) => finalSg.has(k)).map((k) => `${k} ${finalSg.get(k)}`).join(' · ')} · iade+iptal toplam ${(finalSg.get('iade') || 0) + (finalSg.get('iptal') || 0)}`);
   if (seenSummary.combo.size) log(`Durum birleşimleri (Entegra kodu | pazaryeri durumu):\n${top60(seenSummary.combo)}`);
   if (seenSummary.stf.size) log(`Durum alanları (sipariş):\n${top60(seenSummary.stf)}`);
   if (seenSummary.istf.size) log(`Durum alanları (ürün satırı):\n${top60(seenSummary.istf)}`);
@@ -245,6 +247,7 @@ async function main() {
     summarize(raw);
 
     const parsed = raw.map(normalizeOrder).filter(Boolean);
+    parsed.forEach((o) => finalSg.set(o.sg, (finalSg.get(o.sg) || 0) + 1));
     const orders = parsed.filter((o) => o.date >= s && o.date <= e);
     const skipped = raw.length - parsed.length;
     const outside = parsed.length - orders.length;

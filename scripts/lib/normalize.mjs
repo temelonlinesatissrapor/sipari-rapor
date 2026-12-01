@@ -2,8 +2,7 @@
 // Müşteri adı, e-posta, telefon ve adres gibi kişisel veriler BİLİNÇLİ OLARAK alınmaz.
 import {
   FIELDS, ITEM_FIELDS, STATUS_GROUPS, MARKETPLACES,
-  ITEM_PRICE_EXCLUDES_VAT, DEFAULT_VAT, TIMEZONE,
-} from '../config.mjs';
+  ITEM_PRICE_EXCLUDES_VAT, DEFAULT_VAT, TIMEZONE, ENTEGRA_STATUS_FIELD, ENTEGRA_RETURN_CANCEL_CODES } from '../config.mjs';
 
 export function pick(obj, keys) {
   if (!obj) return undefined;
@@ -76,6 +75,11 @@ function customerOf(o) {
   return String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
 }
 
+function isEntegraReturn(code) {
+  if (code === undefined || code === null || code === '') return false;
+  return ENTEGRA_RETURN_CANCEL_CODES.includes(Number(code));
+}
+
 export function normalizeOrder(o) {
   const mpRaw = pick(o, FIELDS.marketplace);
   const mp = marketplaceOf(mpRaw);
@@ -92,7 +96,9 @@ export function normalizeOrder(o) {
       price *= 1 + (vat === undefined ? DEFAULT_VAT : num(vat)) / 100;
     }
     const itemStatus = pick(it, ITEM_FIELDS.status);
-    const itemGroup = itemStatus !== undefined ? statusGroupOf(itemStatus) : '';
+    let itemGroup = itemStatus !== undefined && itemStatus !== '' && itemStatus !== null ? statusGroupOf(itemStatus) : '';
+    // Entegra'nın ürün satırı kodu 9 ise bu ürün iade/iptal edilmiştir (kısmi iade)
+    if (isEntegraReturn(pick(it, ITEM_FIELDS.entegraStatus))) itemGroup = 'iade';
     return {
       sku: String(pick(it, ITEM_FIELDS.sku) ?? ''),
       name: String(pick(it, ITEM_FIELDS.name) ?? pick(it, ITEM_FIELDS.sku) ?? 'Ürün'),
@@ -121,6 +127,22 @@ export function normalizeOrder(o) {
   const itemCommission = items.reduce((a, b) => a + b.commission, 0);
   const total = round2(totalField !== undefined ? num(totalField) : itemsTotal);
   let sg = statusGroupOf(status);
+  // Entegra'nın kendi durum kodu varsa iade/iptal kararını o verir (Entegra panelindeki sayıyla aynı olsun)
+  const eCode = o[ENTEGRA_STATUS_FIELD];
+  const hasCode = eCode !== undefined && eCode !== null && eCode !== '' && Number.isFinite(Number(eCode));
+  let statusText = status;
+  if (hasCode) {
+    if (isEntegraReturn(eCode)) {
+      if (sg !== 'iade' && sg !== 'iptal') {
+        // Kargoya verilmeden düşen = iptal; kargoya verilmiş / teslim edilmiş = iade
+        sg = sg === 'yeni' ? 'iptal' : 'iade';
+        statusText = `${status} · Entegra: iade/iptal`;
+      }
+    } else if (sg === 'iade' || sg === 'iptal') {
+      // Pazaryeri "teslim edilemedi" dese de Entegra iade/iptal saymıyorsa henüz yoldadır
+      sg = 'kargo';
+    }
+  }
   // Sipariş durumu "iade/iptal" demese de bazı ürünleri dönmüşse kısmi iade say
   const retItems = items.filter((it) => it.r);
   if (!['iade', 'iptal', 'kismi'].includes(sg) && retItems.length && retItems.length < items.length) sg = 'kismi';
@@ -145,7 +167,7 @@ export function normalizeOrder(o) {
     mpLabel: mp.label,
     date: when.date,
     time: when.time,
-    status,
+    status: statusText,
     sg,
     total,
     ...(ret ? { ret, retQty } : {}),

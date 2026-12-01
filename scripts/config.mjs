@@ -60,7 +60,14 @@ export const ITEM_FIELDS = {
   vat: ['vat', 'kdv', 'tax_rate', 'vat_rate'], // oran (%); Entegra'nın "tax" alanı tutar olabileceği için kullanılmaz
   commission: ['commission', 'commission_amount', 'commission_include_tax'],
   status: ['store_order_status_name', 'status_name', 'store_order_status'], // ürün satırının kendi durumu
+  entegraStatus: ['status'], // Entegra'nın ürün satırı durum kodu
 };
+
+// Entegra'nın KENDİ durum kodu (siparişte ve ürün satırında "status" alanı, sayı).
+// Entegra panelindeki "iade-iptal" filtresi bu kodu kullanır: 9 = iade/iptal.
+// Pazaryeri durumu "Teslim Edildi" görünse bile kod 9 ise sipariş iade/iptal sayılır.
+export const ENTEGRA_STATUS_FIELD = 'status';
+export const ENTEGRA_RETURN_CANCEL_CODES = [9];
 
 // Entegra "price" alanını KDV hariç gönderiyor. Satır tutarı hesaplanırken
 // KDV eklensin mi? (Sipariş üzerinde toplam alanı varsa o kullanılır.)
