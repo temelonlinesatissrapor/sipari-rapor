@@ -14,6 +14,12 @@ export const ENTEGRA = {
 // sonradan değiştiği için son birkaç gün yeniden çekilip güncellenir.
 export const DEFAULT_LOOKBACK_DAYS = Number(process.env.LOOKBACK_DAYS || 7);
 
+// Sabah (03:17 UTC = 06:17) çalışmasında iadeler ve iptaller için daha geriye gidilir:
+// pazaryerlerinde iade/iptal genelde siparişten 1-6 hafta sonra gelir. Son 60 gün
+// her sabah yeniden çekilir ve eski siparişlerin durumu, iade tutarı güncellenir.
+export const DEEP_LOOKBACK_DAYS = Number(process.env.DEEP_LOOKBACK_DAYS || 60);
+export const DEEP_RUN_BEFORE_UTC_HOUR = 6;
+
 // Entegra'dan HİÇ çekilmeyecek aylar (YYYY-AA). Bu aylar yalnızca elle yüklenen Excel özetinden gelir.
 // Bu aylara ait daha önce çekilmiş sipariş dosyaları da bir sonraki çalışmada silinir.
 // Bir ayı tekrar Entegra'dan almak isterseniz listeden çıkarın.

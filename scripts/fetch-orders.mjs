@@ -10,7 +10,7 @@
 import path from 'node:path';
 import { existsSync, unlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { ENTEGRA, DEFAULT_LOOKBACK_DAYS, TIMEZONE, FIELDS, SKIP_MONTHS } from './config.mjs';
+import { ENTEGRA, DEFAULT_LOOKBACK_DAYS, DEEP_LOOKBACK_DAYS, DEEP_RUN_BEFORE_UTC_HOUR, TIMEZONE, FIELDS, SKIP_MONTHS } from './config.mjs';
 import { normalizeOrder, extractList, pick, parseDate } from './lib/normalize.mjs';
 import { Store } from './lib/store.mjs';
 import { writeUsers } from './lib/users.mjs';
@@ -168,7 +168,12 @@ async function main() {
   }
 
   const end = isYmd(env('END_DATE')) ? env('END_DATE') : todayTR();
-  const start = isYmd(env('START_DATE')) ? env('START_DATE') : addDays(end, -(DEFAULT_LOOKBACK_DAYS - 1));
+  // Tarih verilmediyse: sabah çalışması son DEEP_LOOKBACK_DAYS günü (iade/iptal güncellemesi),
+  // gün içindeki çalışmalar son DEFAULT_LOOKBACK_DAYS günü çeker.
+  const deep = !process.env.LOOKBACK_DAYS && new Date().getUTCHours() < DEEP_RUN_BEFORE_UTC_HOUR;
+  const lookback = deep ? DEEP_LOOKBACK_DAYS : DEFAULT_LOOKBACK_DAYS;
+  const start = isYmd(env('START_DATE')) ? env('START_DATE') : addDays(end, -(lookback - 1));
+  if (!isYmd(env('START_DATE'))) log(deep ? `Sabah çalışması: iade/iptal güncellemesi için son ${lookback} gün yeniden çekiliyor.` : `Son ${lookback} gün çekiliyor.`);
   if (start > end) throw new Error(`Başlangıç (${start}) bitişten (${end}) sonra olamaz.`);
   log(`Tarih aralığı: ${start} → ${end}`);
 
