@@ -80,7 +80,22 @@ async function getToken(email, password) {
 }
 
 // Kontrol için pazaryeri ve durum DEĞERLERİNİ sayılarıyla yazar (kişisel veri içermez)
-const seenSummary = { mp: new Map(), st: new Map(), noItems: 0, noCustomer: 0, total: 0 };
+const seenSummary = { mp: new Map(), st: new Map(), combo: new Map(), stf: new Map(), istf: new Map(), noItems: 0, noCustomer: 0, total: 0 };
+// Durumla ilgili TÜM alanların değerleri sayılır (hangi alanın iade/iptali gösterdiğini bulmak için).
+// Serbest metin olabilecek alanlar (not, açıklama, sebep) ve uzun değerler alınmaz: kişisel veri yazdırılmaz.
+const STATUS_KEY = /status|state|durum|cancel|iptal|iade|refund|return|claim/i;
+const FREE_TEXT_KEY = /note|reason|desc|message|comment|aciklama|sebep|address|name_surname|phone|mail/i;
+function countStatusFields(obj, map, prefix = '') {
+  if (!obj || typeof obj !== 'object') return;
+  for (const [k, v] of Object.entries(obj)) {
+    if (!STATUS_KEY.test(k) || FREE_TEXT_KEY.test(k)) continue;
+    if (v !== null && typeof v === 'object') continue;
+    const val = v === null || v === '' ? '(boş)' : String(v);
+    if (val.length > 40 || /@|\d{10,}/.test(val)) continue;
+    const key = `${prefix}${k} = ${val}`;
+    map.set(key, (map.get(key) || 0) + 1);
+  }
+}
 function summarize(raw) {
   for (const o of raw) {
     const n = normalizeOrder(o);
@@ -89,6 +104,12 @@ function summarize(raw) {
     const sk = `${n.status || '?'} → ${n.sg}`;
     seenSummary.mp.set(mk, (seenSummary.mp.get(mk) || 0) + 1);
     seenSummary.st.set(sk, (seenSummary.st.get(sk) || 0) + 1);
+    countStatusFields(o, seenSummary.stf);
+    // Entegra'nın kendi durum kodu ile pazaryeri durumunun birlikte dağılımı
+    const ck = ['status', 'order_status', 'status_name', 'store_order_status_name'].filter((k) => o[k] !== undefined && o[k] !== null && typeof o[k] !== 'object' && String(o[k]).length <= 40).map((k) => `${k}=${o[k]}`).join(' | ');
+    if (ck) seenSummary.combo.set(ck, (seenSummary.combo.get(ck) || 0) + 1);
+    const its = pick(o, FIELDS.items);
+    if (Array.isArray(its)) its.forEach((it) => countStatusFields(it, seenSummary.istf, 'ürün.'));
     if (!n.items.length) seenSummary.noItems++;
     if (!n.customer) seenSummary.noCustomer++;
     seenSummary.total++;
@@ -99,6 +120,10 @@ function printSummary() {
   if (!seenSummary.total) return;
   log(`Pazaryeri eşleştirmesi (Entegra değeri → rapordaki ad):\n${top(seenSummary.mp)}`);
   log(`Durum eşleştirmesi (Entegra değeri → grup):\n${top(seenSummary.st)}`);
+  const top60 = (m) => [...m].sort((a, b) => a[0].localeCompare(b[0], 'tr')).slice(0, 80).map(([k, v]) => `    ${k}: ${v}`).join('\n');
+  if (seenSummary.combo.size) log(`Durum birleşimleri (Entegra kodu | pazaryeri durumu):\n${top60(seenSummary.combo)}`);
+  if (seenSummary.stf.size) log(`Durum alanları (sipariş):\n${top60(seenSummary.stf)}`);
+  if (seenSummary.istf.size) log(`Durum alanları (ürün satırı):\n${top60(seenSummary.istf)}`);
   if (seenSummary.noCustomer) log(`⚠ ${seenSummary.noCustomer}/${seenSummary.total} siparişte müşteri adı boş geldi.`);
   if (seenSummary.noItems) log(`⚠ ${seenSummary.noItems}/${seenSummary.total} siparişte ürün satırı okunamadı.`);
 }
@@ -108,6 +133,7 @@ const rawDay = (o) => parseDate(pick(o, FIELDS.date))?.date;
 
 async function fetchRange(token, start, end, onFirst) {
   const all = [];
+  let reported = null;
   const seen = new Set();
   let warnedRange = false;
   for (let page = 1; page <= ENTEGRA.maxPages; page++) {
@@ -120,6 +146,7 @@ async function fetchRange(token, start, end, onFirst) {
     const body = await res.json();
     const list = extractList(body);
     if (page === 1 && list.length && onFirst) onFirst(list[0], body);
+    if (page === 1 && body && typeof body === 'object' && Number.isFinite(+body.totalOrder)) reported = +body.totalOrder;
 
     const fresh = list.filter((o) => !seen.has(rawId(o)));
     fresh.forEach((o) => seen.add(rawId(o)));
@@ -142,6 +169,10 @@ async function fetchRange(token, start, end, onFirst) {
     const hasNextField = body && typeof body === 'object' && !Array.isArray(body) && 'next' in body;
     if (!list.length || (hasNextField && !body.next)) break;
     await sleep(ENTEGRA.pageDelayMs);
+  }
+  if (reported !== null) {
+    if (all.length < reported) log(`  ⚠ Entegra bu aralıkta ${reported} sipariş bildirdi ama ${all.length} sipariş alınabildi (${reported - all.length} eksik).`);
+    else log(`  Entegra'nın bildirdiği: ${reported} sipariş · alınan: ${all.length}`);
   }
   return all;
 }
