@@ -1,15 +1,15 @@
 {
-  "updatedAt": "2026-12-01T08:46:32.117Z",
+  "updatedAt": "2026-12-01T14:14:32.428Z",
   "encrypted": true,
   "months": [
     "2026-11",
     "2026-12"
   ],
   "lastRun": {
-    "start": "2026-11-01",
+    "start": "2026-11-25",
     "end": "2026-12-01",
-    "fetched": 15022,
-    "added": 12,
-    "updated": 15010
+    "fetched": 3490,
+    "added": 178,
+    "updated": 3312
   }
 }
