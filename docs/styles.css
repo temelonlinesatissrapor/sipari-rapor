@@ -367,3 +367,7 @@ s.orig { color: var(--muted); font-size: 11.5px; }
 .btn.sm { padding: 3px 9px; font-size: 12px; min-height: 0; }
 .btn.sm.danger-ghost { color: var(--down); border-color: color-mix(in srgb, var(--down) 35%, transparent); background: transparent; white-space: nowrap; }
 .btn.sm.danger-ghost:hover { background: var(--down-soft); }
+
+.groups-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 10px; font-size: 13px; }
+.groups-bar #a-groups-form { flex-basis: 100%; }
+.chip.static { cursor: default; }

@@ -401,8 +401,10 @@
     const m = new Map();
     for (const o of list) {
       for (const it of itemsOf(o)) {
-        const k = byBase ? baseName(it.name).toLocaleLowerCase('tr-TR') : it.sku || it.name;
-        const r = m.get(k) || { sku: it.sku, name: byBase ? baseName(it.name) : it.name, qty: 0, total: 0, orders: new Set(), mps: new Map(), mq: new Map(), types: {}, variants: new Map() };
+        const grp = byBase ? groupOf(it.name) : null;
+        const label = byBase ? grp || baseName(it.name) : it.name;
+        const k = byBase ? `${grp ? 'g:' : ''}${normTxt(label)}` : it.sku || it.name;
+        const r = m.get(k) || { sku: it.sku, name: label, group: Boolean(grp), qty: 0, total: 0, orders: new Set(), mps: new Map(), mq: new Map(), types: {}, variants: new Map() };
         if (byBase) r.variants.set(it.name, (r.variants.get(it.name) || 0) + it.qty);
         r.qty += it.qty;
         r.total += it.total;
@@ -927,12 +929,14 @@
 
     // Ürünler
     table($('#a-products'), [
-      { key: 'name', label: 'Ürün', cls: 'trunc', render: (r) => `${esc(r.name)}${r.variants.size > 1 ? ` <span class="muted">· ${r.variants.size} varyant</span>` : ''}`, title: (r) => [...r.variants].map(([n, q]) => `${n}: ${q} adet`).join('\n') },
+      { key: 'name', label: 'Ürün', cls: 'trunc', render: (r) => `${esc(r.name)}${r.variants.size > 1 ? ` <span class="muted">· ${r.variants.size} ${r.group ? 'ürün' : 'varyant'}</span>` : ''}`, title: (r) => [...r.variants].map(([n, q]) => `${n}: ${q} adet`).join('\n') },
       { key: 'varX', label: 'Varyantlar', exportOnly: true, x: (r) => [...r.variants].map(([n, q]) => `${n}: ${q}`).join('; ') },
       { key: 'qty', label: 'Adet', num: true, render: (r) => n0(r.qty) },
       { key: 'total', label: 'Ciro', num: true, render: (r) => tl(r.total) },
       { key: 'mp', label: 'En çok', render: (r) => { const top = [...r.mq.entries()].sort((a, b) => b[1] - a[1])[0]; return top ? mpCell(top[0]) : ''; } },
     ], productRows(list, saleItems, 0, true).sort((a, b) => b.qty - a.qty || b.total - a.total).slice(0, 15));
+
+    renderGroupsBar();
 
     // Gün gün
     const days = Array.from({ length: dim }, (_, i) => `${m}-${String(i + 1).padStart(2, '0')}`);
@@ -1085,6 +1089,28 @@
     ], rows, { rowAttr: (r) => `data-oid="${esc(r.o.id)}" data-i="${r.kind}"`, foot: rows.length > 1 ? { date: 'Toplam', total: tl2(sum(rows, (r) => r.total)) } : null });
   }
 
+  function renderGroupsBar() {
+    const el = $('#a-groups');
+    if (!el) return;
+    const g = productGroups();
+    const pending = S.edits.pendingGroups !== undefined;
+    el.innerHTML = `<span class="muted">Gruplar:</span> ${g.map((x) => `<span class="chip static">${esc(x)}</span>`).join(' ') || '<span class="muted">yok</span>'}
+      <button class="btn sm" id="a-groups-edit">Düzenle</button>${pending ? ' <span class="edit-badge pending">kaydedilmedi · aylık listede Kaydet\'e basın</span>' : ''}
+      <div id="a-groups-form" hidden><input id="a-groups-in" class="ctl" style="min-width:320px" value="${esc(g.join(', '))}" placeholder="Arşiv Kolisi, Sandalye"> <button class="btn sm" id="a-groups-ok">Uygula</button>
+      <p class="sub">Virgülle ayırın. Adında bu ifadelerden biri geçen bütün ürünler (her ölçü, renk ve paket) tek satırda toplanır.</p></div>`;
+    $('#a-groups-edit').onclick = () => { const f = $('#a-groups-form'); f.hidden = !f.hidden; if (!f.hidden) $('#a-groups-in').focus(); };
+    const apply = () => {
+      const arr = [...new Set($('#a-groups-in').value.split(',').map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean))];
+      const cur = S.edits.saved.groups ?? DEFAULT_GROUPS;
+      S.edits.pendingGroups = JSON.stringify(arr) === JSON.stringify(cur) ? undefined : arr;
+      saveDraft();
+      render();
+      toast('Ürün grupları uygulandı. Herkes için kalıcı olması için aylık listede "Düzenle → Kaydet"e basın.', 7000);
+    };
+    $('#a-groups-ok').onclick = apply;
+    $('#a-groups-in').onkeydown = (e) => { if (e.key === 'Enter') apply(); };
+  }
+
   // ---------- DÜZELTMELER (adet / fiyat) ----------
   // Elle yapılan düzeltmeler data/duzeltmeler.json'da şifreli durur ve her açılışta Entegra verisinin üzerine uygulanır.
   // Otomatik çekimler bu dosyaya dokunmaz. Bir satırın tutarı düşürülürse fark kısmi iade sayılır.
@@ -1120,12 +1146,25 @@
 
   function loadDraft() {
     try { S.edits.pending = JSON.parse(store.get('duzeltme-taslak') || '{}') || {}; } catch { S.edits.pending = {}; }
+    try { const g = store.get('urun-grup-taslak'); S.edits.pendingGroups = g ? JSON.parse(g) : undefined; } catch { S.edits.pendingGroups = undefined; }
   }
   function saveDraft() {
     const n = Object.keys(S.edits.pending).length;
     if (n) store.set('duzeltme-taslak', JSON.stringify(S.edits.pending)); else store.del('duzeltme-taslak');
+    if (S.edits.pendingGroups !== undefined) store.set('urun-grup-taslak', JSON.stringify(S.edits.pendingGroups)); else store.del('urun-grup-taslak');
   }
-  const pendingCount = () => Object.values(S.edits.pending).reduce((a, o) => a + Object.keys(o.lines || {}).length + (o.excluded !== undefined ? 1 : 0), 0);
+  const pendingCount = () => Object.values(S.edits.pending).reduce((a, o) => a + Object.keys(o.lines || {}).length + (o.excluded !== undefined ? 1 : 0), 0) + (S.edits.pendingGroups !== undefined ? 1 : 0);
+
+  // ---------- Ürün grupları ----------
+  // Adında bu ifadelerden biri geçen ürünler "en çok satan" tablosunda tek satırda toplanır
+  // (ör. bütün arşiv kolisi ölçüleri ve paketleri "Arşiv Kolisi" satırında).
+  const DEFAULT_GROUPS = ['Arşiv Kolisi', 'Sandalye'];
+  const normTxt = (t) => String(t || '').normalize('NFC').toLocaleLowerCase('tr-TR').replace(/\s+/g, ' ').trim();
+  const productGroups = () => (S.edits.pendingGroups ?? S.edits.saved.groups ?? DEFAULT_GROUPS).filter(Boolean);
+  function groupOf(name) {
+    const n = normTxt(name);
+    return productGroups().find((g) => n.includes(normTxt(g))) || null;
+  }
 
   async function readEditBody(f, pass) {
     const body = f && f.alg ? await decrypt(f, pass) : f;
@@ -1344,7 +1383,7 @@
           const cur = await ghGet(gh);
           // GitHub'da dosya yoksa eldeki (sitedeki dosyadan okunan) düzeltmeler temel alınır
           const remote = cur ? await readEditBody(cur.json, S.password) : { v: 1, orders: S.edits.saved.orders || {} };
-          const body = { v: 1, savedAt: meta.at, orders: mergeEdits(remote.orders, S.edits.pending, meta) };
+          const body = { v: 1, savedAt: meta.at, orders: mergeEdits(remote.orders, S.edits.pending, meta), ...groupsField(remote) };
           const res = await ghPut(gh, await encryptEdits(body), cur?.sha, `Sipariş düzeltmesi: ${n} satır${S.userName ? ` (${S.userName})` : ''}`);
           if (res.ok) { S.edits.saved = body; done = true; }
           else if (res.status !== 409 && res.status !== 422) throw ghError(res, 'kaydetme');
@@ -1352,19 +1391,25 @@
         if (!done) throw new Error('Kayıt sırasında başka bir değişiklikle çakıştı. Tekrar deneyin.');
         toast(`${n} düzeltme GitHub'a kaydedildi. Site 1–2 dakika içinde herkes için güncellenir.`);
       } else {
-        const body = { v: 1, savedAt: meta.at, orders: mergeEdits(S.edits.saved.orders, S.edits.pending, meta) };
+        const body = { v: 1, savedAt: meta.at, orders: mergeEdits(S.edits.saved.orders, S.edits.pending, meta), ...groupsField(S.edits.saved) };
         downloadJson(await encryptEdits(body), 'duzeltmeler.json');
         S.edits.saved = body;
         toast('duzeltmeler.json indirildi. GitHub\'da docs/data klasörüne yükleyin.', 9000);
       }
       try { store.set('duzeltme-son', JSON.stringify(S.edits.saved)); } catch { /* yok say */ }
-      S.edits.pending = {}; saveDraft();
+      S.edits.pending = {}; S.edits.pendingGroups = undefined; saveDraft();
       reingest();
     } catch (err) {
       toast(err.message || 'Kaydedilemedi.', 9000, true);
     } finally {
       btn.disabled = false; btn.textContent = 'Kaydet';
     }
+  }
+
+  // Ürün grupları: bekleyen değişiklik varsa o, yoksa dosyadaki hal korunur
+  function groupsField(base) {
+    const g = S.edits.pendingGroups !== undefined ? S.edits.pendingGroups : base?.groups;
+    return Array.isArray(g) ? { groups: g } : {};
   }
 
   function downloadJson(obj, name) {
