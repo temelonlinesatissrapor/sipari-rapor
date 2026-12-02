@@ -388,12 +388,22 @@
     };
   }
 
-  function productRows(list, itemsOf = saleItems, limit) {
+  // Varyantlı ürünlerin ortak adı: "Arşiv Kolisi 10'lu", "Arşiv Kolisi - 15 Adet" → "Arşiv Kolisi"
+  const VARIANT_RE = /[\s\-–,/(]*(?<![\p{L}\d])\d+\s*(?:['’`]?\s*(?:l[iıuü]|adet|ad\.?|pcs|parça)(?:\s*(?:paket|set|kutu))?|x)(?=$|[\s),.\-/])[)\s]*/giu;
+  function baseName(name) {
+    const n = String(name || '').replace(/\s+/g, ' ').trim();
+    const b = n.replace(VARIANT_RE, ' ').replace(/^x\s*\d+\s*/i, '').replace(/\s*[-–,/(]+\s*$/, '').replace(/\s+/g, ' ').trim();
+    return b.length >= 3 ? b : n;
+  }
+
+  // byBase: aynı ürünün varyantları (farklı stok kodu / paket adedi) tek satırda toplanır
+  function productRows(list, itemsOf = saleItems, limit, byBase = false) {
     const m = new Map();
     for (const o of list) {
       for (const it of itemsOf(o)) {
-        const k = it.sku || it.name;
-        const r = m.get(k) || { sku: it.sku, name: it.name, qty: 0, total: 0, orders: new Set(), mps: new Map(), mq: new Map(), types: {} };
+        const k = byBase ? baseName(it.name).toLocaleLowerCase('tr-TR') : it.sku || it.name;
+        const r = m.get(k) || { sku: it.sku, name: byBase ? baseName(it.name) : it.name, qty: 0, total: 0, orders: new Set(), mps: new Map(), mq: new Map(), types: {}, variants: new Map() };
+        if (byBase) r.variants.set(it.name, (r.variants.get(it.name) || 0) + it.qty);
         r.qty += it.qty;
         r.total += it.total;
         r.orders.add(o.id);
@@ -917,12 +927,12 @@
 
     // Ürünler
     table($('#a-products'), [
-      { key: 'name', label: 'Ürün', cls: 'trunc', render: (r) => esc(r.name), title: (r) => `${r.name} ${r.sku ? `(${r.sku})` : ''}` },
-      { key: 'skuX', label: 'Stok kodu', exportOnly: true, x: (r) => r.sku || '' },
+      { key: 'name', label: 'Ürün', cls: 'trunc', render: (r) => `${esc(r.name)}${r.variants.size > 1 ? ` <span class="muted">· ${r.variants.size} varyant</span>` : ''}`, title: (r) => [...r.variants].map(([n, q]) => `${n}: ${q} adet`).join('\n') },
+      { key: 'varX', label: 'Varyantlar', exportOnly: true, x: (r) => [...r.variants].map(([n, q]) => `${n}: ${q}`).join('; ') },
       { key: 'qty', label: 'Adet', num: true, render: (r) => n0(r.qty) },
       { key: 'total', label: 'Ciro', num: true, render: (r) => tl(r.total) },
       { key: 'mp', label: 'En çok', render: (r) => { const top = [...r.mq.entries()].sort((a, b) => b[1] - a[1])[0]; return top ? mpCell(top[0]) : ''; } },
-    ], productRows(list, saleItems).sort((a, b) => b.qty - a.qty || b.total - a.total).slice(0, 15));
+    ], productRows(list, saleItems, 0, true).sort((a, b) => b.qty - a.qty || b.total - a.total).slice(0, 15));
 
     // Gün gün
     const days = Array.from({ length: dim }, (_, i) => `${m}-${String(i + 1).padStart(2, '0')}`);
