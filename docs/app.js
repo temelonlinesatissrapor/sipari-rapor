@@ -393,11 +393,12 @@
     for (const o of list) {
       for (const it of itemsOf(o)) {
         const k = it.sku || it.name;
-        const r = m.get(k) || { sku: it.sku, name: it.name, qty: 0, total: 0, orders: new Set(), mps: new Map(), types: {} };
+        const r = m.get(k) || { sku: it.sku, name: it.name, qty: 0, total: 0, orders: new Set(), mps: new Map(), mq: new Map(), types: {} };
         r.qty += it.qty;
         r.total += it.total;
         r.orders.add(o.id);
         r.mps.set(o.mp, (r.mps.get(o.mp) || 0) + it.total);
+        r.mq.set(o.mp, (r.mq.get(o.mp) || 0) + it.qty);
         const t = isLost(o) ? o.sg : (it.r || 'iade');
         r.types[t] = (r.types[t] || 0) + it.qty;
         m.set(k, r);
@@ -920,8 +921,8 @@
       { key: 'skuX', label: 'Stok kodu', exportOnly: true, x: (r) => r.sku || '' },
       { key: 'qty', label: 'Adet', num: true, render: (r) => n0(r.qty) },
       { key: 'total', label: 'Ciro', num: true, render: (r) => tl(r.total) },
-      { key: 'mp', label: 'En çok', render: (r) => { const top = [...r.mps.entries()].sort((a, b) => b[1] - a[1])[0]; return top ? mpCell(top[0]) : ''; } },
-    ], productRows(list, saleItems, 15));
+      { key: 'mp', label: 'En çok', render: (r) => { const top = [...r.mq.entries()].sort((a, b) => b[1] - a[1])[0]; return top ? mpCell(top[0]) : ''; } },
+    ], productRows(list, saleItems).sort((a, b) => b.qty - a.qty || b.total - a.total).slice(0, 15));
 
     // Gün gün
     const days = Array.from({ length: dim }, (_, i) => `${m}-${String(i + 1).padStart(2, '0')}`);
