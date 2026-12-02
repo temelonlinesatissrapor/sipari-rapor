@@ -1158,12 +1158,13 @@
   // ---------- Ürün grupları ----------
   // Adında bu ifadelerden biri geçen ürünler "en çok satan" tablosunda tek satırda toplanır
   // (ör. bütün arşiv kolisi ölçüleri ve paketleri "Arşiv Kolisi" satırında).
-  const DEFAULT_GROUPS = ['Arşiv Kolisi', 'Sandalye'];
+  const DEFAULT_GROUPS = ['Arşiv Kolisi', 'Arşiv ve Proje Kutusu', 'Sandalye'];
   const normTxt = (t) => String(t || '').normalize('NFC').toLocaleLowerCase('tr-TR').replace(/\s+/g, ' ').trim();
   const productGroups = () => (S.edits.pendingGroups ?? S.edits.saved.groups ?? DEFAULT_GROUPS).filter(Boolean);
   function groupOf(name) {
     const n = normTxt(name);
-    return productGroups().find((g) => n.includes(normTxt(g))) || null;
+    // Uzun (daha belirgin) grup adı önce denenir
+    return [...productGroups()].sort((x, y) => y.length - x.length).find((g) => n.includes(normTxt(g))) || null;
   }
 
   async function readEditBody(f, pass) {
