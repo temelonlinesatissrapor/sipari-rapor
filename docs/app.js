@@ -1016,7 +1016,7 @@
     $('#a-edit-save').disabled = !np;
     $('#a-edit-bar').hidden = !L.edit;
     $('#a-edit-bar-text').innerHTML = L.edit
-      ? `<b>Düzenleme açık.</b> Size ait olmayan siparişi <b>Hariç tut</b> ile ciro dışında bırakabilirsiniz. Adet ya da satış fiyatını değiştirip Enter'a basın. Adet değişince satış fiyatı değişmez (varyantlı satışlar için). Satış fiyatı düşerse fark <b>kısmi iade</b> sayılır. ${np ? `<b>${np}</b> kaydedilmemiş değişiklik var.` : ''} ${gh ? `Kayıt: GitHub (${esc(gh.owner)}/${esc(gh.repo)})` : 'Kayıt: dosya indirilir (GitHub bağlantısı için ⚙)'}`
+      ? `<b>Düzenleme açık.</b> Size ait olmayan ürünü <b>Hariç tut</b> ile ciro dışında bırakabilirsiniz (siparişin bütün ürünlerini çıkarırsanız sipariş tamamen çıkar). Adet ya da satış fiyatını değiştirip Enter'a basın. Adet değişince satış fiyatı değişmez (varyantlı satışlar için). Satış fiyatı düşerse fark <b>kısmi iade</b> sayılır. ${np ? `<b>${np}</b> kaydedilmemiş değişiklik var.` : ''} ${gh ? `Kayıt: GitHub (${esc(gh.owner)}/${esc(gh.repo)})` : 'Kayıt: dosya indirilir (GitHub bağlantısı için ⚙)'}`
       : '';
     if (!L.edit) { $('#a-gh').hidden = true; $('#a-edit-confirm').hidden = true; }
 
@@ -1033,7 +1033,7 @@
       { key: 'qty', label: 'Adet', num: true, sort: true, x: (r) => r.qty, render: (r) => (editable(r) ? `<input class="cell-in" type="number" inputmode="numeric" min="0" step="1" data-f="qty" value="${r.qty}" aria-label="Adet">` : `${n0(r.qty)}${r.it?.orig && r.it.orig.qty !== r.qty ? ` <s class="orig">${n0(r.it.orig.qty)}</s>` : ''}`) },
       { key: 'total', label: 'Satış fiyatı', num: true, sort: true, x: (r) => ({ v: r2e(r.total), s: 'money' }), render: (r) => (editable(r) ? `<input class="cell-in wide" type="number" inputmode="decimal" min="0" step="0.01" data-f="total" value="${r2e(r.total)}" aria-label="Satış fiyatı">` : `${tl2(r.total)}${r.it?.orig && Math.abs(r.it.orig.total - r.total) > 0.009 ? `<br><s class="orig">${tl2(r.it.orig.total)}</s>` : ''}`) },
       { key: 'priceX', label: 'Birim fiyat', exportOnly: true, x: (r) => ({ v: r2e(r.price), s: 'money' }) },
-      ...(L.edit ? [{ key: 'ex', label: '', noExport: true, render: (r) => (r.first ? '<button class="btn sm danger-ghost" data-exclude title="Bu sipariş bana ait değil: ciroya ve hiçbir ekrana yansımasın">Hariç tut</button>' : '') }] : []),
+      ...(L.edit ? [{ key: 'ex', label: '', noExport: true, render: (r) => (Number.isInteger(r.i) && !r.it?.synth ? '<button class="btn sm danger-ghost" data-exclude title="Bu ürün bana ait değil: ciroya ve hiçbir ekrana yansımasın. Siparişin bütün ürünlerini çıkarırsanız sipariş tamamen hariç tutulur.">Hariç tut</button>' : '') }] : []),
       ...(L.edit ? [{ key: 'x', label: '', noExport: true, render: (r) => (r.it?.orig ? '<button class="icon-btn sm" data-reset title="Orijinal değere dön" aria-label="Orijinal değere dön"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10a6 6 0 1 0 2-4.5"/><path d="M4 3.5V7h3.5"/></svg></button>' : '') }] : []),
     ], pg.rows, {
       empty: 'Bu ay seçili pazaryerlerinde sipariş yok.',
@@ -1051,20 +1051,27 @@
   function renderExcluded() {
     const L = S.a.list;
     const m = L.month;
-    const list = (S.excluded || []).filter((o) => o.date.slice(0, 7) === m);
-    $('#a-excl-card').hidden = !list.length;
-    if (!list.length) return;
-    $('#a-excl-sub').textContent = `${n0(list.length)} sipariş · toplam ${tl2(sum(list, (o) => o.total))} · ciroya ve hiçbir ekrana yansımaz${L.edit ? '' : ' · geri almak için Düzenle\'ye basın'}`;
+    // Satırlar: tamamen hariç tutulan siparişler + siparişten çıkarılan tek tek ürünler
+    const rows = [
+      ...(S.excluded || []).filter((o) => o.date.slice(0, 7) === m).map((o) => ({ o, items: o.items || [], total: o.total, meta: o.excluded, kind: o.excluded.allLines ? 'all' : 'order' })),
+      ...(S.excludedLines || []).filter((x) => x.o.date.slice(0, 7) === m).map((x) => ({ o: x.o, items: [x.it], total: x.it.total, meta: x.meta, kind: String(x.it.i) })),
+    ].sort((a, b) => (a.o.date + a.o.no).localeCompare(b.o.date + b.o.no));
+    $('#a-excl-card').hidden = !rows.length;
+    if (!rows.length) return;
+    const nOrders = rows.filter((r) => r.kind === 'order' || r.kind === 'all').length;
+    const nLines = rows.length - nOrders;
+    $('#a-excl-sub').textContent = `${[nOrders ? `${n0(nOrders)} sipariş` : '', nLines ? `${n0(nLines)} ürün satırı` : ''].filter(Boolean).join(' + ')} · toplam ${tl2(sum(rows, (r) => r.total))} · ciroya ve hiçbir ekrana yansımaz${L.edit ? '' : ' · geri almak için Düzenle\'ye basın'}`;
     table($('#a-excl'), [
-      { key: 'date', label: 'Tarih', render: (o) => trDate(o.date) },
-      { key: 'no', label: 'Sipariş no', render: (o) => esc(o.no || o.id) },
-      { key: 'mp', label: 'Pazaryeri', render: (o) => mpCell(o.mp) },
-      { key: 'customer', label: 'Müşteri', cls: 'cust', render: (o) => esc(o.customer || '—') },
-      { key: 'items', label: 'Ürünler', cls: 'trunc', x: (o) => (o.items || []).map((i) => `${i.qty} × ${i.name}`).join('; '), render: (o) => itemsText(o.items || []), title: (o) => itemsTitle(o.items || []) },
-      { key: 'total', label: 'Tutar', num: true, x: (o) => ({ v: r2e(o.total), s: 'money' }), render: (o) => tl2(o.total) },
-      { key: 'by', label: 'Kim', render: (o) => (o.excluded.pending ? '<span class="edit-badge pending">kaydedilmedi</span>' : esc(o.excluded.by || '')) },
+      { key: 'date', label: 'Tarih', render: (r) => trDate(r.o.date) },
+      { key: 'no', label: 'Sipariş no', render: (r) => esc(r.o.no || r.o.id) },
+      { key: 'mp', label: 'Pazaryeri', render: (r) => mpCell(r.o.mp) },
+      { key: 'customer', label: 'Müşteri', cls: 'cust', render: (r) => esc(r.o.customer || '—') },
+      { key: 'kind', label: 'Kapsam', render: (r) => (r.kind === 'order' || r.kind === 'all' ? 'Siparişin tamamı' : 'Tek ürün') },
+      { key: 'items', label: 'Ürünler', cls: 'trunc', x: (r) => r.items.map((i) => `${i.qty} × ${i.name}`).join('; '), render: (r) => itemsText(r.items), title: (r) => itemsTitle(r.items) },
+      { key: 'total', label: 'Tutar', num: true, x: (r) => ({ v: r2e(r.total), s: 'money' }), render: (r) => tl2(r.total) },
+      { key: 'by', label: 'Kim', render: (r) => (r.meta?.pending ? '<span class="edit-badge pending">kaydedilmedi</span>' : esc(r.meta?.by || '')) },
       ...(L.edit ? [{ key: 'x', label: '', noExport: true, render: () => '<button class="btn sm" data-unexclude>Geri al</button>' }] : []),
-    ], list, { rowAttr: (o) => `data-oid="${esc(o.id)}"`, foot: list.length > 1 ? { date: 'Toplam', total: tl2(sum(list, (o) => o.total)) } : null });
+    ], rows, { rowAttr: (r) => `data-oid="${esc(r.o.id)}" data-i="${r.kind}"`, foot: rows.length > 1 ? { date: 'Toplam', total: tl2(sum(rows, (r) => r.total)) } : null });
   }
 
   // ---------- DÜZELTMELER (adet / fiyat) ----------
@@ -1080,6 +1087,22 @@
     const savedOn = Boolean(S.edits.saved.orders?.[oid]?.excluded);
     if (on === savedOn) delete p.excluded; else p.excluded = on ? true : null;
     if (Object.keys(p.lines || {}).length || p.excluded !== undefined) S.edits.pending[oid] = p; else delete S.edits.pending[oid];
+    saveDraft();
+    reingest();
+  }
+
+  // Tek bir ürün satırını hariç tut / geri al
+  function setLineExcluded(oid, i, on) {
+    const raw = S.rawById.get(String(oid));
+    const it = raw?.items?.[i];
+    if (!it) return;
+    const p = S.edits.pending[oid] || { lines: {} };
+    p.lines = p.lines || {};
+    const saved = S.edits.saved.orders?.[oid]?.lines?.[i];
+    if (on) p.lines[i] = { x: true, sku: it.sku || '' };
+    else if (saved?.x) p.lines[i] = null;
+    else delete p.lines[i];
+    if (Object.keys(p.lines).length || p.excluded !== undefined) S.edits.pending[oid] = p; else delete S.edits.pending[oid];
     saveDraft();
     reingest();
   }
@@ -1144,6 +1167,7 @@
     const eff = effectiveEdits();
     const savedIds = S.edits.saved.orders || {};
     S.excluded = [];
+    S.excludedLines = [];
     for (const o of orders) {
       (o.items || []).forEach((it, i) => { it.i = i; });
       // Kural: siparişten 3 günden sonra iptal edilen sipariş iadedir (0-3 gün içinde iptal = iptal)
@@ -1158,9 +1182,32 @@
         continue;
       }
       if (!e || !Object.keys(e.lines || {}).length || !o.items?.length || isLost(o)) continue;
-      for (const [k, v] of Object.entries(e.lines)) {
+      const lineOf = (k, v) => {
         let it = o.items[+k];
         if (!it || (v.sku && it.sku && it.sku !== v.sku)) it = o.items.find((x) => v.sku && x.sku === v.sku);
+        return it;
+      };
+      // Hariç tutulan ürün satırları: siparişten çıkarılır, ciroya ve iadeye yansımaz
+      const exMeta = { by: e.by || '', at: e.at || '', pending: Boolean(S.edits.pending[o.id]) };
+      const exLines = [];
+      for (const [k, v] of Object.entries(e.lines)) { if (v?.x) { const it = lineOf(k, v); if (it && !exLines.includes(it)) exLines.push(it); } }
+      if (exLines.length) {
+        if (exLines.length >= o.items.length) {
+          // Siparişin bütün satırları çıkarıldıysa sipariş tamamen hariç tutulur
+          o.excluded = { ...exMeta, allLines: true };
+          S.excluded.push(o);
+          continue;
+        }
+        const exTotal = r2e(sum(exLines, (x) => x.total));
+        o.items = o.items.filter((x) => !exLines.includes(x));
+        o.total = r2e(Math.max(0, o.total - exTotal));
+        o.qty = Math.max(0, (o.qty || 0) - sum(exLines, (x) => x.qty));
+        o.exLines = exLines;
+        exLines.forEach((it) => S.excludedLines.push({ o, it, meta: exMeta }));
+      }
+      for (const [k, v] of Object.entries(e.lines)) {
+        if (v?.x) continue;
+        const it = lineOf(k, v);
         if (!it) continue;
         it.orig = { qty: it.qty, total: it.total, r: it.r };
         it.qty = Math.max(0, Math.round(v.qty));
@@ -1185,7 +1232,7 @@
         if (sale > o.total) o.total = sale;
       }
       o.edited = { by: e.by || '', at: e.at || '', pending: Boolean(S.edits.pending[o.id]), saved: Boolean(savedIds[o.id]) };
-      o.status = `${o.status || STATUS[o.sg]} · düzeltildi`;
+      o.status = `${o.status || STATUS[o.sg]} · ${exLines.length && !edited.length ? 'ürün hariç tutuldu' : 'düzeltildi'}`;
     }
     // Hariç tutulan siparişler hiçbir ekranda ve ciroda yer almaz
     return orders.filter((o) => !o.excluded);
@@ -1364,13 +1411,27 @@
       const x = e.target.closest('button[data-exclude]');
       if (x) {
         const tr = x.closest('tr'); const o = S.byId.get(String(tr.dataset.oid));
-        setExcluded(tr.dataset.oid, true);
-        toast(`${o?.no || 'Sipariş'} hariç tutuldu. Kalıcı olması için "Kaydet"e basın.`);
+        const it = S.rawById.get(String(tr.dataset.oid))?.items?.[+tr.dataset.i];
+        setLineExcluded(tr.dataset.oid, +tr.dataset.i, true);
+        toast(`${o?.no || 'Sipariş'} · ${it?.name || 'ürün'} hariç tutuldu. Kalıcı olması için "Kaydet"e basın.`);
       }
     });
     $('#a-excl').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-unexclude]');
-      if (b) setExcluded(b.closest('tr').dataset.oid, false);
+      if (!b) return;
+      const tr = b.closest('tr'); const oid = tr.dataset.oid;
+      if (tr.dataset.i === 'order') setExcluded(oid, false);
+      else if (tr.dataset.i === 'all') {
+        // Bütün satırları çıkarılmış sipariş: satırların hepsi geri alınır
+        const n = S.rawById.get(String(oid))?.items?.length || 0;
+        for (let i = 0; i < n; i++) {
+          const p = S.edits.pending[oid] || { lines: {} };
+          const sv = S.edits.saved.orders?.[oid]?.lines?.[i];
+          if (sv?.x) p.lines[i] = null; else if (p.lines?.[i]?.x) delete p.lines[i];
+          if (Object.keys(p.lines || {}).length || p.excluded !== undefined) S.edits.pending[oid] = p; else delete S.edits.pending[oid];
+        }
+        saveDraft(); reingest();
+      } else setLineExcluded(oid, +tr.dataset.i, false);
     });
     if (pendingCount()) toast(`Kaydedilmemiş ${pendingCount()} düzeltmeniz var. Aylık ekranda "Kaydet" ile kaydedin.`, 8000);
   }
