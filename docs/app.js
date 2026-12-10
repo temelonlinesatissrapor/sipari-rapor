@@ -265,6 +265,11 @@
     }
     S.mpOrder = [...totals.entries()].sort((a, b) => b[1].total - a[1].total).map(([k]) => k);
     S.mp = new Map(S.mpOrder.map((k, i) => [k, { label: totals.get(k).label, slot: i < 8 ? i + 1 : 0 }]));
+    // Sonradan ortaya çıkan pazaryerleri (ör. elle eklenen siparişte "Diğer") filtrelerde seçili gelir
+    if (S.knownMps) {
+      for (const k of S.mpOrder) if (!S.knownMps.has(k)) [S.d.mps, S.r.mps, S.a.list.mps].forEach((set) => set?.add(k));
+    }
+    S.knownMps = new Set(S.mpOrder);
     refreshColors();
 
     const statuses = new Set(S.orders.filter(isSale).map((o) => o.sg));
@@ -1041,7 +1046,7 @@
     table($('#a-list'), [
       { key: 'date', label: 'Tarih', sort: true, render: (r) => trDate(r.o.date) },
       { key: 'no', label: 'Sipariş no', sort: true, render: (r) => `${esc(r.no)}${r.o.manual && r.first ? ` <span class="edit-badge${S.edits.pendingManual?.[r.o.id] ? ' pending' : ''}">${S.edits.pendingManual?.[r.o.id] ? 'kaydedilmedi' : 'elle eklendi'}</span>` : ''}` },
-      { key: 'mp', label: 'Pazaryeri', sort: true, render: (r) => mpCell(r.o.mp) },
+      { key: 'mp', label: 'Pazaryeri', sort: true, x: (r) => mpLabel(r.o.mp), render: (r) => (L.edit && r.o.manual && r.first ? mpSelect(r.o.mp) : mpCell(r.o.mp)) },
       { key: 'customer', label: 'Müşteri', sort: true, cls: 'cust', render: (r) => esc(r.customer || '—'), title: (r) => r.customer },
       { key: 'name', label: 'Ürün', sort: true, cls: 'trunc', x: (r) => r.name, render: (r) => `${esc(r.name)} ${mark(r)}${r.sku ? `<br><span style="color:var(--muted);font-size:12px">${esc(r.sku)}</span>` : ''}`, title: (r) => r.name },
       { key: 'skuX', label: 'Stok kodu', exportOnly: true, x: (r) => r.sku || '' },
@@ -1189,6 +1194,19 @@
     reingest();
     return o;
   }
+  // Elle eklenen siparişte pazaryeri seçimi
+  function mpSelect(cur) {
+    const keys = [...new Set([...S.mpOrder.filter((k) => k !== 'manuel'), cur].filter((k) => k && k !== 'manuel'))];
+    return `<select class="cell-mp" aria-label="Pazaryeri">${keys.map((k) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(mpLabel(k))}</option>`).join('')}<option value="manuel"${cur === 'manuel' ? ' selected' : ''}>Diğer (manuel satış)</option></select>`;
+  }
+  function updateManualOrder(id, patch) {
+    const cur = manualAll()[id];
+    if (!cur) return;
+    S.edits.pendingManual = { ...(S.edits.pendingManual || {}), [id]: { ...cur, ...patch } };
+    saveDraft();
+    reingest();
+  }
+
   function deleteManualOrder(id) {
     const pm = { ...(S.edits.pendingManual || {}) };
     if (S.edits.saved.manual?.[id]) pm[id] = null; else delete pm[id];
@@ -1573,6 +1591,12 @@
     $('#a-list').addEventListener('change', (e) => {
       const c = e.target.closest('input.cell-cargo');
       if (c) setCargo(c.closest('tr').dataset.oid, c.value);
+      const ms = e.target.closest('select.cell-mp');
+      if (ms) {
+        const k = ms.value;
+        updateManualOrder(ms.closest('tr').dataset.oid, { mp: k, mpLabel: k === 'manuel' ? 'Manuel' : mpLabel(k) });
+        toast('Pazaryeri değiştirildi. Kalıcı olması için "Kaydet"e basın.');
+      }
     });
     // Satır içi düzenleme
     $('#a-list').addEventListener('change', (e) => {

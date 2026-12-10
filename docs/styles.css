@@ -376,3 +376,4 @@ s.orig { color: var(--muted); font-size: 11.5px; }
 .manual-grid .field.wide { grid-column: span 2; }
 @media (max-width: 760px) { .manual-grid { grid-template-columns: 1fr 1fr; } }
 .cell-cargo { width: 92px; height: 32px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); padding: 0 8px; text-align: right; font-variant-numeric: tabular-nums; color: inherit; }
+.cell-mp { height: 32px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); padding: 0 6px; color: inherit; font: inherit; max-width: 170px; }
