@@ -85,7 +85,7 @@
     view: 'gunluk',
     g: { start: null, end: null, page: 0, psort: { k: 'qty', dir: -1 }, sort: { k: 'date', dir: -1 } },
     a: { month: null, list: { month: null, mps: null, q: '', page: 0, sort: { k: 'date', dir: -1 }, src: [], edit: false } },
-    edits: { saved: { v: 1, orders: {}, savedAt: '' }, pending: {}, state: 'none' },
+    edits: { saved: { v: 1, orders: {}, savedAt: '' }, pending: {}, pendingManual: {}, state: 'none' },
     d: { start: null, end: null, preset: '30', mps: null, status: '', q: '', gran: 'auto', metric: 'total', page: 0, sort: { k: 'date', dir: -1 }, psort: { k: 'total', dir: -1 } },
     k: { years: null, pastYear: null, metric: 'sales', month: null, parsed: null },
     r: { start: null, end: null, preset: '30', datetype: 'order', type: '', mps: null, q: '', page: 0, sort: { k: 'date', dir: -1 } },
@@ -1031,7 +1031,7 @@
     $('#a-edit-save').disabled = !np;
     $('#a-edit-bar').hidden = !L.edit;
     $('#a-edit-bar-text').innerHTML = L.edit
-      ? `<b>Düzenleme açık.</b> Size ait olmayan ürünü <b>Hariç tut</b> ile ciro dışında bırakabilirsiniz (siparişin bütün ürünlerini çıkarırsanız sipariş tamamen çıkar). Adet ya da satış fiyatını değiştirip Enter'a basın. Adet değişince satış fiyatı değişmez (varyantlı satışlar için). Satış fiyatı düşerse fark <b>kısmi iade</b> sayılır. ${np ? `<b>${np}</b> kaydedilmemiş değişiklik var.` : ''} ${gh ? `Kayıt: GitHub (${esc(gh.owner)}/${esc(gh.repo)})` : 'Kayıt: dosya indirilir (GitHub bağlantısı için ⚙)'}`
+      ? `<b>Düzenleme açık.</b> <b>+ Sipariş ekle</b> ile elle sipariş girebilir, <b>Kargo</b> sütununa siparişin kargo tutarını yazabilirsiniz. Size ait olmayan ürünü <b>Hariç tut</b> ile ciro dışında bırakabilirsiniz (siparişin bütün ürünlerini çıkarırsanız sipariş tamamen çıkar). Adet ya da satış fiyatını değiştirip Enter'a basın. Adet değişince satış fiyatı değişmez (varyantlı satışlar için). Satış fiyatı düşerse fark <b>kısmi iade</b> sayılır. ${np ? `<b>${np}</b> kaydedilmemiş değişiklik var.` : ''} ${gh ? `Kayıt: GitHub (${esc(gh.owner)}/${esc(gh.repo)})` : 'Kayıt: dosya indirilir (GitHub bağlantısı için ⚙)'}`
       : '';
     if (!L.edit) { $('#a-gh').hidden = true; $('#a-edit-confirm').hidden = true; }
 
@@ -1040,7 +1040,7 @@
     const mark = (r) => (r.it?.orig ? `<span class="edit-badge${r.o.edited?.pending && S.edits.pending[r.o.id]?.lines?.[r.i] !== undefined ? ' pending' : ''}" title="Orijinal: ${n0(r.it.orig.qty)} adet · ${tl2(r.it.orig.total)}">${S.edits.pending[r.o.id]?.lines?.[r.i] !== undefined ? 'kaydedilmedi' : 'düzeltildi'}</span>` : '');
     table($('#a-list'), [
       { key: 'date', label: 'Tarih', sort: true, render: (r) => trDate(r.o.date) },
-      { key: 'no', label: 'Sipariş no', sort: true, render: (r) => esc(r.no) },
+      { key: 'no', label: 'Sipariş no', sort: true, render: (r) => `${esc(r.no)}${r.o.manual && r.first ? ` <span class="edit-badge${S.edits.pendingManual?.[r.o.id] ? ' pending' : ''}">${S.edits.pendingManual?.[r.o.id] ? 'kaydedilmedi' : 'elle eklendi'}</span>` : ''}` },
       { key: 'mp', label: 'Pazaryeri', sort: true, render: (r) => mpCell(r.o.mp) },
       { key: 'customer', label: 'Müşteri', sort: true, cls: 'cust', render: (r) => esc(r.customer || '—'), title: (r) => r.customer },
       { key: 'name', label: 'Ürün', sort: true, cls: 'trunc', x: (r) => r.name, render: (r) => `${esc(r.name)} ${mark(r)}${r.sku ? `<br><span style="color:var(--muted);font-size:12px">${esc(r.sku)}</span>` : ''}`, title: (r) => r.name },
@@ -1048,7 +1048,14 @@
       { key: 'qty', label: 'Adet', num: true, sort: true, x: (r) => r.qty, render: (r) => (editable(r) ? `<input class="cell-in" type="number" inputmode="numeric" min="0" step="1" data-f="qty" value="${r.qty}" aria-label="Adet">` : `${n0(r.qty)}${r.it?.orig && r.it.orig.qty !== r.qty ? ` <s class="orig">${n0(r.it.orig.qty)}</s>` : ''}`) },
       { key: 'total', label: 'Satış fiyatı', num: true, sort: true, x: (r) => ({ v: r2e(r.total), s: 'money' }), render: (r) => (editable(r) ? `<input class="cell-in wide" type="number" inputmode="decimal" min="0" step="0.01" data-f="total" value="${r2e(r.total)}" aria-label="Satış fiyatı">` : `${tl2(r.total)}${r.it?.orig && Math.abs(r.it.orig.total - r.total) > 0.009 ? `<br><s class="orig">${tl2(r.it.orig.total)}</s>` : ''}`) },
       { key: 'priceX', label: 'Birim fiyat', exportOnly: true, x: (r) => ({ v: r2e(r.price), s: 'money' }) },
-      ...(L.edit ? [{ key: 'ex', label: '', noExport: true, render: (r) => (Number.isInteger(r.i) && !r.it?.synth ? '<button class="btn sm danger-ghost" data-exclude title="Bu ürün bana ait değil: ciroya ve hiçbir ekrana yansımasın. Siparişin bütün ürünlerini çıkarırsanız sipariş tamamen hariç tutulur.">Hariç tut</button>' : '') }] : []),
+      { key: 'cargo', label: 'Kargo', num: true, x: (r) => (r.first ? { v: r2e(r.o.cargoPrice || 0), s: 'money' } : null), render: (r) => {
+        if (!r.first) return '';
+        if (L.edit) return `<input class="cell-cargo" type="number" inputmode="decimal" min="0" step="0.01" data-f="cargo" value="${r.o.cargoPrice ? r2e(r.o.cargoPrice) : ''}" placeholder="0" aria-label="Kargo tutarı">`;
+        const c = r.o.cargoPrice || 0;
+        const badge = r.o.cargoEdited ? ` <span class="edit-badge${r.o.cargoEdited.pending ? ' pending' : ''}">${r.o.cargoEdited.pending ? 'kaydedilmedi' : 'elle'}</span>` : '';
+        return c ? `${tl2(c)}${badge}` : `<span class="muted">—</span>${badge}`;
+      } },
+      ...(L.edit ? [{ key: 'ex', label: '', noExport: true, render: (r) => (r.o.manual ? (r.first ? '<button class="btn sm danger-ghost" data-mdel title="Elle eklenen siparişi sil">Sil</button>' : '') : Number.isInteger(r.i) && !r.it?.synth ? '<button class="btn sm danger-ghost" data-exclude title="Bu ürün bana ait değil: ciroya ve hiçbir ekrana yansımasın. Siparişin bütün ürünlerini çıkarırsanız sipariş tamamen hariç tutulur.">Hariç tut</button>' : '') }] : []),
       ...(L.edit ? [{ key: 'x', label: '', noExport: true, render: (r) => (r.it?.orig ? '<button class="icon-btn sm" data-reset title="Orijinal değere dön" aria-label="Orijinal değere dön"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10a6 6 0 1 0 2-4.5"/><path d="M4 3.5V7h3.5"/></svg></button>' : '') }] : []),
     ], pg.rows, {
       empty: 'Bu ay seçili pazaryerlerinde sipariş yok.',
@@ -1056,10 +1063,30 @@
       rowAttr: (r) => `class="${L.edit ? 'editing' : 'clickable'}${r.it?.orig ? ' edited' : ''}" data-oid="${esc(r.o.id)}"${Number.isInteger(r.i) ? ` data-i="${r.i}"` : ''}`,
       sort: L.sort,
       onSort: () => { L.page = 0; renderMonthList(L.src); },
-      foot: rows.length ? { date: 'Toplam', qty: n0(sum(rows, (r) => r.qty)), total: tl2(sum(rows, (r) => r.total)) } : null,
+      foot: rows.length ? { date: 'Toplam', qty: n0(sum(rows, (r) => r.qty)), total: tl2(sum(rows, (r) => r.total)), cargo: tl2(sum(rows.filter((r) => r.first), (r) => r.o.cargoPrice || 0)) } : null,
     });
+    renderManualForm();
     pager($('#a-list-pager'), rows.length, L, pg, () => renderMonthList(L.src), $('#a-list'), 'satır');
     renderExcluded();
+  }
+
+  // Elle sipariş ekleme formu (düzenleme açıkken)
+  function renderManualForm() {
+    const L = S.a.list;
+    const btn = $('#a-manual-open');
+    btn.hidden = !L.edit;
+    if (!L.edit) { $('#a-manual').hidden = true; return; }
+    const m = L.month;
+    const [y, mo] = m.split('-').map(Number);
+    const last = new Date(y, mo, 0).getDate();
+    const today = new Date().toISOString().slice(0, 10);
+    const d = $('#am-date');
+    d.min = `${m}-01`; d.max = `${m}-${String(last).padStart(2, '0')}`;
+    if (!d.value || d.value < d.min || d.value > d.max) d.value = today.startsWith(m) ? today : d.min;
+    const sel = $('#am-mp');
+    const cur = sel.value;
+    sel.innerHTML = S.mpOrder.filter((k) => k !== 'manuel').map((k) => `<option value="${esc(k)}">${esc(mpLabel(k))}</option>`).join('') + '<option value="manuel">Diğer (manuel satış)</option>';
+    if (cur) sel.value = cur;
   }
 
   // Bu ay hariç tutulan siparişler
@@ -1128,9 +1155,52 @@
     reingest();
   }
 
+  // Siparişin kargo tutarı (elle). Boş bırakılırsa Entegra'daki değere döner.
+  function setCargo(oid, value) {
+    const raw = rawGet(oid);
+    if (!raw) return;
+    const p = S.edits.pending[oid] || { lines: {} };
+    const savedC = S.edits.saved.orders?.[oid]?.cargo;
+    const txt = String(value ?? '').replace(',', '.').trim();
+    const n = txt === '' ? null : r2e(Math.max(0, Number(txt)));
+    if (n !== null && !Number.isFinite(n)) return;
+    const orig = r2e(raw.cargoPrice || 0);
+    if (n === null || n === orig) { if (savedC !== undefined) p.cargo = null; else delete p.cargo; }
+    else if (savedC !== undefined && r2e(savedC) === n) delete p.cargo;
+    else p.cargo = n;
+    if (Object.keys(p.lines || {}).length || p.excluded !== undefined || p.cargo !== undefined) S.edits.pending[oid] = p; else delete S.edits.pending[oid];
+    saveDraft();
+    reingest();
+  }
+
+  function addManualOrder(f) {
+    const id = `manuel-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const qty = Math.max(1, Math.round(Number(f.qty) || 1));
+    const total = r2e(Math.max(0, Number(String(f.total).replace(',', '.')) || 0));
+    const mpKey = f.mp || 'manuel';
+    const o = {
+      id, no: f.no || id.slice(0, 14).toUpperCase(), mp: mpKey, mpLabel: f.mpLabel || (mpKey === 'manuel' ? 'Manuel' : mpLabel(mpKey)),
+      date: f.date, time: '12:00', status: 'Elle eklendi', sg: 'teslim', total, ret: 0, retQty: 0,
+      cargoPrice: r2e(Math.max(0, Number(String(f.cargo || 0).replace(',', '.')) || 0)), commission: 0, discount: 0, carrier: '', city: '',
+      customer: f.customer || '', qty, items: [{ sku: '', name: f.name, qty, total }], manual: true,
+    };
+    S.edits.pendingManual = { ...(S.edits.pendingManual || {}), [id]: o };
+    saveDraft();
+    reingest();
+    return o;
+  }
+  function deleteManualOrder(id) {
+    const pm = { ...(S.edits.pendingManual || {}) };
+    if (S.edits.saved.manual?.[id]) pm[id] = null; else delete pm[id];
+    S.edits.pendingManual = pm;
+    delete S.edits.pending[id];
+    saveDraft();
+    reingest();
+  }
+
   // Tek bir ürün satırını hariç tut / geri al
   function setLineExcluded(oid, i, on) {
-    const raw = S.rawById.get(String(oid));
+    const raw = rawGet(String(oid));
     const it = raw?.items?.[i];
     if (!it) return;
     const p = S.edits.pending[oid] || { lines: {} };
@@ -1147,13 +1217,16 @@
   function loadDraft() {
     try { S.edits.pending = JSON.parse(store.get('duzeltme-taslak') || '{}') || {}; } catch { S.edits.pending = {}; }
     try { const g = store.get('urun-grup-taslak'); S.edits.pendingGroups = g ? JSON.parse(g) : undefined; } catch { S.edits.pendingGroups = undefined; }
+    try { S.edits.pendingManual = JSON.parse(store.get('manuel-taslak') || '{}') || {}; } catch { S.edits.pendingManual = {}; }
   }
   function saveDraft() {
     const n = Object.keys(S.edits.pending).length;
     if (n) store.set('duzeltme-taslak', JSON.stringify(S.edits.pending)); else store.del('duzeltme-taslak');
     if (S.edits.pendingGroups !== undefined) store.set('urun-grup-taslak', JSON.stringify(S.edits.pendingGroups)); else store.del('urun-grup-taslak');
+    if (Object.keys(S.edits.pendingManual || {}).length) store.set('manuel-taslak', JSON.stringify(S.edits.pendingManual)); else store.del('manuel-taslak');
   }
-  const pendingCount = () => Object.values(S.edits.pending).reduce((a, o) => a + Object.keys(o.lines || {}).length + (o.excluded !== undefined ? 1 : 0), 0) + (S.edits.pendingGroups !== undefined ? 1 : 0);
+  const pendingCount = () => Object.values(S.edits.pending).reduce((a, o) => a + Object.keys(o.lines || {}).length + (o.excluded !== undefined ? 1 : 0) + (o.cargo !== undefined ? 1 : 0), 0)
+    + (S.edits.pendingGroups !== undefined ? 1 : 0) + Object.keys(S.edits.pendingManual || {}).length;
 
   // ---------- Ürün grupları ----------
   // Adında bu ifadelerden biri geçen ürünler "en çok satan" tablosunda tek satırda toplanır
@@ -1199,6 +1272,20 @@
   }
 
   // Kayıtlı + taslak düzeltmeleri birleştirir (taslakta null = düzeltmeyi kaldır)
+  // Ham sipariş (Entegra) ya da elle eklenen sipariş
+  const rawGet = (id) => S.rawById?.get(String(id)) || manualAll()[String(id)];
+
+  // ---------- Elle eklenen siparişler ----------
+  function mergeManual(base, pending, meta) {
+    const out = JSON.parse(JSON.stringify(base || {}));
+    for (const [id, o] of Object.entries(pending || {})) {
+      if (o === null) delete out[id];
+      else out[id] = { ...o, ...(meta ? { by: meta.by, at: meta.at } : {}) };
+    }
+    return out;
+  }
+  const manualAll = () => mergeManual(S.edits.saved.manual, S.edits.pendingManual);
+
   function mergeEdits(base, pending, meta) {
     const out = JSON.parse(JSON.stringify(base || {}));
     for (const [oid, p] of Object.entries(pending || {})) {
@@ -1206,7 +1293,8 @@
       cur.lines = cur.lines || {};
       for (const [i, v] of Object.entries(p.lines || {})) { if (v === null) delete cur.lines[i]; else cur.lines[i] = v; }
       if (p.excluded === true) cur.excluded = true; else if (p.excluded === null || p.excluded === false) delete cur.excluded;
-      if (Object.keys(cur.lines).length || cur.excluded) out[oid] = { ...cur, ...(meta || {}) }; else delete out[oid];
+      if (p.cargo === null) delete cur.cargo; else if (p.cargo !== undefined && Number.isFinite(+p.cargo)) cur.cargo = +p.cargo;
+      if (Object.keys(cur.lines).length || cur.excluded || cur.cargo !== undefined) out[oid] = { ...cur, ...(meta || {}) }; else delete out[oid];
     }
     return out;
   }
@@ -1214,7 +1302,9 @@
 
   // Düzeltmeleri siparişlere uygular (orijinal veri değişmez, kopyası üzerinde çalışılır)
   function applyEdits(raw) {
-    const orders = typeof structuredClone === 'function' ? structuredClone(raw) : JSON.parse(JSON.stringify(raw));
+    const manual = Object.values(manualAll());
+    const all = manual.length ? [...raw, ...manual] : raw;
+    const orders = typeof structuredClone === 'function' ? structuredClone(all) : JSON.parse(JSON.stringify(all));
     const eff = effectiveEdits();
     const savedIds = S.edits.saved.orders || {};
     S.excluded = [];
@@ -1231,6 +1321,12 @@
         o.excluded = { by: e.by || '', at: e.at || '', pending: S.edits.pending[o.id]?.excluded !== undefined };
         S.excluded.push(o);
         continue;
+      }
+      // Elle girilen kargo tutarı
+      if (e && e.cargo !== undefined) {
+        o.cargoOrig = o.cargoPrice || 0;
+        o.cargoPrice = e.cargo;
+        o.cargoEdited = { pending: S.edits.pending[o.id]?.cargo !== undefined };
       }
       if (!e || !Object.keys(e.lines || {}).length || !o.items?.length || isLost(o)) continue;
       const lineOf = (k, v) => {
@@ -1298,7 +1394,7 @@
   // Adet ve satış fiyatı (satırın tutarı) birbirinden bağımsızdır:
   // adet değişince tutar değişmez (ör. 10'lu / 15'li varyantlı satışlar).
   function setLineEdit(oid, i, qty, lineTotal) {
-    const raw = S.rawById.get(String(oid));
+    const raw = rawGet(String(oid));
     const it = raw?.items?.[i];
     if (!it) return;
     const q = Math.max(0, Math.round(Number(qty)));
@@ -1314,7 +1410,7 @@
     reingest();
   }
   function resetLine(oid, i) {
-    const raw = S.rawById.get(String(oid));
+    const raw = rawGet(String(oid));
     const it = raw?.items?.[i];
     if (it) setLineEdit(oid, i, it.qty, it.total);
   }
@@ -1384,7 +1480,7 @@
           const cur = await ghGet(gh);
           // GitHub'da dosya yoksa eldeki (sitedeki dosyadan okunan) düzeltmeler temel alınır
           const remote = cur ? await readEditBody(cur.json, S.password) : { v: 1, orders: S.edits.saved.orders || {} };
-          const body = { v: 1, savedAt: meta.at, orders: mergeEdits(remote.orders, S.edits.pending, meta), ...groupsField(remote) };
+          const body = { v: 1, savedAt: meta.at, orders: mergeEdits(remote.orders, S.edits.pending, meta), ...groupsField(remote), ...manualField(remote, meta) };
           const res = await ghPut(gh, await encryptEdits(body), cur?.sha, `Sipariş düzeltmesi: ${n} satır${S.userName ? ` (${S.userName})` : ''}`);
           if (res.ok) { S.edits.saved = body; done = true; }
           else if (res.status !== 409 && res.status !== 422) throw ghError(res, 'kaydetme');
@@ -1392,13 +1488,13 @@
         if (!done) throw new Error('Kayıt sırasında başka bir değişiklikle çakıştı. Tekrar deneyin.');
         toast(`${n} düzeltme GitHub'a kaydedildi. Site 1–2 dakika içinde herkes için güncellenir.`);
       } else {
-        const body = { v: 1, savedAt: meta.at, orders: mergeEdits(S.edits.saved.orders, S.edits.pending, meta), ...groupsField(S.edits.saved) };
+        const body = { v: 1, savedAt: meta.at, orders: mergeEdits(S.edits.saved.orders, S.edits.pending, meta), ...groupsField(S.edits.saved), ...manualField(S.edits.saved, meta) };
         downloadJson(await encryptEdits(body), 'duzeltmeler.json');
         S.edits.saved = body;
         toast('duzeltmeler.json indirildi. GitHub\'da docs/data klasörüne yükleyin.', 9000);
       }
       try { store.set('duzeltme-son', JSON.stringify(S.edits.saved)); } catch { /* yok say */ }
-      S.edits.pending = {}; S.edits.pendingGroups = undefined; saveDraft();
+      S.edits.pending = {}; S.edits.pendingGroups = undefined; S.edits.pendingManual = {}; saveDraft();
       reingest();
     } catch (err) {
       toast(err.message || 'Kaydedilemedi.', 9000, true);
@@ -1408,6 +1504,10 @@
   }
 
   // Ürün grupları: bekleyen değişiklik varsa o, yoksa dosyadaki hal korunur
+  function manualField(base, meta) {
+    const m = mergeManual(base?.manual, S.edits.pendingManual, meta);
+    return Object.keys(m).length ? { manual: m } : {};
+  }
   function groupsField(base) {
     const g = S.edits.pendingGroups !== undefined ? S.edits.pendingGroups : base?.groups;
     return Array.isArray(g) ? { groups: g } : {};
@@ -1436,7 +1536,7 @@
       if (!pendingCount()) { L.edit = false; renderMonthList(L.src); return; }
       $('#a-edit-confirm').hidden = false;
     };
-    $('#a-edit-discard').onclick = () => { S.edits.pending = {}; saveDraft(); $('#a-edit-confirm').hidden = true; reingest(); };
+    $('#a-edit-discard').onclick = () => { S.edits.pending = {}; S.edits.pendingManual = {}; S.edits.pendingGroups = undefined; saveDraft(); $('#a-edit-confirm').hidden = true; reingest(); };
     $('#a-edit-keep').onclick = () => { $('#a-edit-confirm').hidden = true; };
     $('#a-gh-open').onclick = () => { const p = $('#a-gh'); p.hidden = !p.hidden; if (!p.hidden) fillGh(); };
     $('#a-gh-save').onclick = async () => {
@@ -1453,6 +1553,27 @@
       } catch (err) { msg.className = 'k-err'; msg.textContent = err.message; }
     };
     $('#a-gh-remove').onclick = () => { store.del('gh-ayar'); fillGh(); $('#a-gh-msg').className = 'sub'; $('#a-gh-msg').textContent = 'Bağlantı bu tarayıcıdan kaldırıldı.'; renderMonthList(L.src); };
+    // Elle sipariş ekleme
+    $('#a-manual-open').onclick = () => { const p = $('#a-manual'); p.hidden = !p.hidden; if (!p.hidden) { renderManualForm(); $('#am-name').focus(); } };
+    $('#am-cancel').onclick = () => { $('#a-manual').hidden = true; };
+    $('#am-add').onclick = () => {
+      const f = { date: $('#am-date').value, mp: $('#am-mp').value, no: $('#am-no').value.trim(), customer: $('#am-customer').value.trim(), name: $('#am-name').value.trim(), qty: $('#am-qty').value, total: $('#am-total').value, cargo: $('#am-cargo').value };
+      const msg = $('#am-msg');
+      if (!f.date || f.date < $('#am-date').min || f.date > $('#am-date').max) { msg.textContent = 'Tarih seçili ayın içinde olmalı.'; return; }
+      if (!f.name) { msg.textContent = 'Ürün adını yazın.'; $('#am-name').focus(); return; }
+      if (!(Number(String(f.total).replace(',', '.')) >= 0) || f.total === '') { msg.textContent = 'Satış fiyatını yazın.'; $('#am-total').focus(); return; }
+      if (f.mp === 'manuel') f.mpLabel = 'Manuel';
+      const o = addManualOrder(f);
+      msg.textContent = '';
+      ['am-no', 'am-customer', 'am-name', 'am-total', 'am-cargo'].forEach((k) => { $(`#${k}`).value = ''; });
+      $('#am-qty').value = '1';
+      toast(`${o.no} eklendi. Kalıcı olması için "Kaydet"e basın.`);
+    };
+    // Kargo tutarı
+    $('#a-list').addEventListener('change', (e) => {
+      const c = e.target.closest('input.cell-cargo');
+      if (c) setCargo(c.closest('tr').dataset.oid, c.value);
+    });
     // Satır içi düzenleme
     $('#a-list').addEventListener('change', (e) => {
       const inp = e.target.closest('input.cell-in');
@@ -1465,10 +1586,12 @@
     $('#a-list').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-reset]');
       if (b) { const tr = b.closest('tr'); resetLine(tr.dataset.oid, +tr.dataset.i); return; }
+      const md = e.target.closest('button[data-mdel]');
+      if (md) { const tr = md.closest('tr'); const o = S.byId.get(String(tr.dataset.oid)); deleteManualOrder(tr.dataset.oid); toast(`${o?.no || 'Sipariş'} silindi. Kalıcı olması için "Kaydet"e basın.`); return; }
       const x = e.target.closest('button[data-exclude]');
       if (x) {
         const tr = x.closest('tr'); const o = S.byId.get(String(tr.dataset.oid));
-        const it = S.rawById.get(String(tr.dataset.oid))?.items?.[+tr.dataset.i];
+        const it = rawGet(String(tr.dataset.oid))?.items?.[+tr.dataset.i];
         setLineExcluded(tr.dataset.oid, +tr.dataset.i, true);
         toast(`${o?.no || 'Sipariş'} · ${it?.name || 'ürün'} hariç tutuldu. Kalıcı olması için "Kaydet"e basın.`);
       }
@@ -1480,7 +1603,7 @@
       if (tr.dataset.i === 'order') setExcluded(oid, false);
       else if (tr.dataset.i === 'all') {
         // Bütün satırları çıkarılmış sipariş: satırların hepsi geri alınır
-        const n = S.rawById.get(String(oid))?.items?.length || 0;
+        const n = rawGet(String(oid))?.items?.length || 0;
         for (let i = 0; i < n; i++) {
           const p = S.edits.pending[oid] || { lines: {} };
           const sv = S.edits.saved.orders?.[oid]?.lines?.[i];
