@@ -1962,10 +1962,10 @@
     { k: 'cargo', label: 'Kargo', money: true, past: (m) => m.cargo, cur: (a) => a.cargo },
   ];
   const COMP_NOTES = [
-    '<b>Satış tutarı</b>: Excel\'den gelen aylarda Excel\'deki satış tutarı; Entegra\'dan gelen aylarda iade ve iptaller düşülmüş tutar (diğer ekranlardaki ciroyla aynı). <b>Satılan ürün adedi</b> de Entegra aylarında iade ve iptaller hariçtir.',
+    '<b>Satış tutarı</b>: Excel\'den gelen aylarda Excel\'deki satış tutarı; Entegra\'dan gelen aylarda iade ve iptaller düşülmüş tutar (diğer ekranlardaki ciroyla aynı). <b>Satılan ürün adedi</b> ve <b>fatura / sipariş adedi</b> de Entegra aylarında iade ve iptaller hariçtir; aylık ekrandaki rakamlarla aynıdır (düzeltilen adetler, elle eklenen ve hariç tutulan siparişler dahil).',
     '<b>Net satış</b>: satış tutarından iade ve iptaller (geçmiş yılda tedarik iptali de) düşülmüş hali; bu yıl diğer ekranlardaki ciroyla aynıdır.',
     '<b>Ürün başına ortalama</b> (birleşik tabloda tutarın yanındaki gri rakam): sipariş tutarı ÷ satılan ürün adedi. Toplam satırlarında aylık ortalamaların ortalaması değil, toplam tutar ÷ toplam adet kullanılır.',
-    '<b>Fatura / sipariş adedi</b>: geçmiş yılda kesilen fatura adedi; bu yıl iptal edilmeyen sipariş adedi.',
+    '<b>Fatura / sipariş adedi</b>: Excel aylarında kesilen fatura adedi; Entegra aylarında iade ve iptaller hariç sipariş adedi (aylık ekrandaki "Sipariş" ile aynı).',
     '<b>İptal</b>: geçmiş yılda tedarik iptali dahil. <b>İade adedi</b>: bu yıl iade ve kısmi iade olan sipariş sayısı.',
     '<b>Kaynak önceliği</b>: bir ay için Excel özeti yüklendiyse, o ay Entegra verisi olsa bile Excel\'deki rakamlar kullanılır.',
   ];
@@ -1985,8 +1985,8 @@
       const from = S.dates[0] > first ? S.dates[0] : first;
       const to = today < last ? today : last;
       out[m] = {
-        gross: sum(list, (o) => o.total), net: sum(ok, amt), units: sum(ok, (o) => o.qty - (o.sg === 'kismi' ? (o.retQty || 0) : 0)),
-        orders: list.filter((o) => o.sg !== 'iptal').length,
+        gross: sum(list, (o) => o.total), net: sum(ok, amt), units: sum(ok, saleQty), // aylık ekrandaki 'Satılan ürün' ile aynı: düzeltilen adetler dahil, iadeler hariç
+        orders: ok.length, // aylık ekrandaki 'Sipariş' ile aynı: iade ve iptaller hariç
         returnAmt: sum(rets, retAmt), returnCnt: rets.length,
         cancelAmt: sum(canc, (o) => o.total), cancelCnt: canc.length,
         commission: sum(ok, (o) => o.commission), cargo: sum(ok, (o) => o.cargoPrice),
