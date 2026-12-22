@@ -301,6 +301,8 @@
     const u = S.manifest.updatedAt ? new Date(S.manifest.updatedAt) : null;
     if (u) {
       $('#updated').textContent = `Güncellendi: ${u.toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
+      const lr = S.manifest.lastRun;
+      if (lr?.start) $('#updated').title = `Son çekimde Entegra'dan yeniden alınan aralık: ${trDate(lr.start)} – ${trDate(lr.end)}. Bu aralıktaki siparişlerin durumu (iade/iptal) güncel.`;
       const ageH = (Date.now() - u.getTime()) / 36e5;
       if (ageH > 36 && !S.manifest.demo) showNotice(`Veriler ${Math.floor(ageH / 24)} gündür güncellenmedi. GitHub'da <b>Actions</b> sekmesinden iş akışını kontrol edin.`);
     }
@@ -714,6 +716,7 @@
       o.city ? ['Şehir', esc(o.city)] : null,
       o.carrier ? ['Kargo', esc(o.carrier)] : null,
       o.changed ? ['Son güncelleme', `${trDate(o.changed)} ${o.changed.slice(11, 16)}`] : null,
+      ['Durum', `${esc(o.status || STATUS[o.sg] || '')}${o.ec !== undefined ? ` <span class="muted">· Entegra kodu ${esc(o.ec)}</span>` : ''}`],
       o.edited ? ['Elle düzeltme', o.edited.pending ? '<span class="edit-badge pending">kaydedilmedi</span>' : `${o.edited.by ? esc(o.edited.by) : 'Düzeltildi'}${o.edited.at ? ` · ${trDate(o.edited.at.slice(0, 10))} ${o.edited.at.slice(11, 16)}` : ''}`] : null,
       ['Entegra no', esc(o.id)],
     ].filter(Boolean);

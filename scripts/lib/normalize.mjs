@@ -168,6 +168,7 @@ export function normalizeOrder(o) {
     date: when.date,
     time: when.time,
     status: statusText,
+    ec: hasCode ? Number(eCode) : undefined, // Entegra'nın kendi durum kodu (9 = iade/iptal)
     sg,
     total,
     ...(ret ? { ret, retQty } : {}),

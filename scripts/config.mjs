@@ -18,7 +18,9 @@ export const DEFAULT_LOOKBACK_DAYS = Number(process.env.LOOKBACK_DAYS || 7);
 // pazaryerlerinde iade/iptal genelde siparişten 1-6 hafta sonra gelir. Son 60 gün
 // her sabah yeniden çekilir ve eski siparişlerin durumu, iade tutarı güncellenir.
 export const DEEP_LOOKBACK_DAYS = Number(process.env.DEEP_LOOKBACK_DAYS || 60);
-export const DEEP_RUN_BEFORE_UTC_HOUR = 6;
+// GitHub zamanlanmış çalışmaları bazen 2-3 saat gecikmeyle başlatır; 03:17'lik çalışma
+// en geç 10:00 UTC'ye kadar başlarsa yine 60 günlük çalışma sayılır (öğlen çalışması 12:17 UTC).
+export const DEEP_RUN_BEFORE_UTC_HOUR = 10;
 
 // Entegra'dan HİÇ çekilmeyecek aylar (YYYY-AA). Bu aylar yalnızca elle yüklenen Excel özetinden gelir.
 // Bu aylara ait daha önce çekilmiş sipariş dosyaları da bir sonraki çalışmada silinir.
