@@ -176,6 +176,8 @@ async function fetchRange(token, start, end, onFirst) {
     if (all.length < reported) log(`  ⚠ Entegra bu aralıkta ${reported} sipariş bildirdi ama ${all.length} sipariş alınabildi (${reported - all.length} eksik).`);
     else log(`  Entegra'nın bildirdiği: ${reported} sipariş · alınan: ${all.length}`);
   }
+  // Aralığın tamamı eksiksiz alındı mı? (Entegra'nın bildirdiği sayı kadar sipariş geldiyse evet)
+  all.complete = reported !== null && all.length >= reported;
   return all;
 }
 
@@ -264,6 +266,16 @@ async function main() {
       log(`  ⚠ ${month} eski şifreyle kaydedilmiş; yeni şifreyle baştan yazılıyor. Ayın tamamı için başlangıç tarihini ${month}-01 yapıp çekin.`);
     }
     const existing = new Map(previous.map((o) => [o.id, o]));
+    // Entegra'da artık bulunmayan eski kayıtlar (silinmiş, değişimle yenilenmiş, birleştirilmiş)
+    // bu aralık eksiksiz çekildiyse temizlenir; yoksa aynı sipariş iki kez sayılır.
+    if (raw.complete) {
+      const fetchedIds = new Set(parsed.map((o) => o.id));
+      const stale = previous.filter((o) => o.date >= s && o.date <= e && !fetchedIds.has(o.id));
+      if (stale.length) {
+        stale.forEach((o) => existing.delete(o.id));
+        log(`  ${stale.length} eski kayıt Entegra'da artık bulunmadığı için silindi: ${stale.slice(0, 10).map((o) => o.no || o.id).join(', ')}${stale.length > 10 ? ' …' : ''}`);
+      }
+    }
     for (const o of orders) {
       if (existing.has(o.id)) updated++; else added++;
       existing.set(o.id, o);

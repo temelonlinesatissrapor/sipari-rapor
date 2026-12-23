@@ -1000,8 +1000,13 @@
     const L = S.a.list;
     const q = lc(L.q);
     const rows = [];
+    // Aynı sipariş numarasıyla birden fazla kayıt (Entegra'da paket bölünmesi, değişim vb.)
+    const byNo = new Map();
+    for (const o of list) { if (L.mps.has(o.mp)) { const k = `${o.mp}|${o.no || o.id}`; byNo.set(k, (byNo.get(k) || 0) + 1); } }
+    L.dupKeys = new Set([...byNo].filter(([, n]) => n > 1).map(([k]) => k));
     for (const o of list) {
       if (!L.mps.has(o.mp)) continue;
+      if (L.dupOnly && !L.dupKeys.has(`${o.mp}|${o.no || o.id}`)) continue;
       const its = o.items?.length ? saleItems(o) : [{ sku: '', name: '—', qty: o.qty, total: amt(o) }];
       for (const it of its) {
         const r = { o, it, i: it.i, date: o.date + o.time, no: o.no || o.id, mp: mpLabel(o.mp), customer: o.customer || '', name: it.name, sku: it.sku, qty: it.qty, total: it.total, price: it.qty ? it.total / it.qty : (it.orig && it.orig.qty ? it.orig.total / it.orig.qty : it.total) };
@@ -1025,10 +1030,14 @@
     mpChips($('#a-list-mps'), L.mps, () => { L.page = 0; renderMonthList(L.src); });
     L.src = list;
     const rows = monthListRows(list);
-    const orderCount = new Set(rows.map((r) => r.o.id)).size;
+    const recCount = new Set(rows.map((r) => r.o.id)).size;
+    const orderCount = new Set(rows.map((r) => `${r.o.mp}|${r.no}`)).size;
     const noCustomer = rows.length && rows.every((r) => !r.customer);
     const editedCount = rows.filter((r) => r.it?.orig).length;
-    $('#a-list-sub').textContent = `${n0(orderCount)} sipariş · ${n0(rows.length)} ürün satırı · iade ve iptaller hariç${editedCount ? ` · ${n0(editedCount)} satır düzeltildi` : ''}${noCustomer ? ' · müşteri adları bir sonraki sipariş çekiminden sonra görünür' : ''}`;
+    const nd = L.dupKeys.size;
+    $('#a-list-sub').innerHTML = `${n0(orderCount)} sipariş${recCount !== orderCount ? ` (${n0(recCount)} kayıt)` : ''} · ${n0(rows.length)} ürün satırı · iade ve iptaller hariç${editedCount ? ` · ${n0(editedCount)} satır düzeltildi` : ''}${noCustomer ? ' · müşteri adları bir sonraki sipariş çekiminden sonra görünür' : ''}${nd || L.dupOnly ? ` · <a href="#" id="a-dup-toggle">${L.dupOnly ? 'tüm siparişleri göster' : `${n0(nd)} sipariş numarası birden fazla kayıtla geliyor — göster`}</a>` : ''}`;
+    const dt = $('#a-dup-toggle');
+    if (dt) dt.onclick = (e) => { e.preventDefault(); L.dupOnly = !L.dupOnly; L.page = 0; renderMonthList(L.src); };
 
     // Düzenleme modu düğmeleri
     const np = pendingCount();
@@ -1048,7 +1057,7 @@
     const mark = (r) => (r.it?.orig ? `<span class="edit-badge${r.o.edited?.pending && S.edits.pending[r.o.id]?.lines?.[r.i] !== undefined ? ' pending' : ''}" title="Orijinal: ${n0(r.it.orig.qty)} adet · ${tl2(r.it.orig.total)}">${S.edits.pending[r.o.id]?.lines?.[r.i] !== undefined ? 'kaydedilmedi' : 'düzeltildi'}</span>` : '');
     table($('#a-list'), [
       { key: 'date', label: 'Tarih', sort: true, render: (r) => trDate(r.o.date) },
-      { key: 'no', label: 'Sipariş no', sort: true, render: (r) => `${esc(r.no)}${r.o.manual && r.first ? ` <span class="edit-badge${S.edits.pendingManual?.[r.o.id] ? ' pending' : ''}">${S.edits.pendingManual?.[r.o.id] ? 'kaydedilmedi' : 'elle eklendi'}</span>` : ''}` },
+      { key: 'no', label: 'Sipariş no', sort: true, render: (r) => `${esc(r.no)}${r.first && L.dupKeys.has(`${r.o.mp}|${r.no}`) ? ' <span class="edit-badge pending" title="Bu sipariş numarası Entegra\'dan birden fazla kayıt olarak geldi">çift kayıt</span>' : ''}${r.o.manual && r.first ? ` <span class="edit-badge${S.edits.pendingManual?.[r.o.id] ? ' pending' : ''}">${S.edits.pendingManual?.[r.o.id] ? 'kaydedilmedi' : 'elle eklendi'}</span>` : ''}` },
       { key: 'mp', label: 'Pazaryeri', sort: true, x: (r) => mpLabel(r.o.mp), render: (r) => (L.edit && r.o.manual && r.first ? mpSelect(r.o.mp) : mpCell(r.o.mp)) },
       { key: 'customer', label: 'Müşteri', sort: true, cls: 'cust', render: (r) => esc(r.customer || '—'), title: (r) => r.customer },
       { key: 'name', label: 'Ürün', sort: true, cls: 'trunc', x: (r) => r.name, render: (r) => `${esc(r.name)} ${mark(r)}${r.sku ? `<br><span style="color:var(--muted);font-size:12px">${esc(r.sku)}</span>` : ''}`, title: (r) => r.name },
