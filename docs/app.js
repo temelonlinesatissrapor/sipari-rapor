@@ -1290,6 +1290,7 @@
         const r = await ghGet(gh);
         if (r) { S.edits.saved = await readEditBody(r.json, pass); S.edits.state = 'ok'; S.edits.sig = r.sha || ''; }
         else S.edits.state = 'ok';
+        useLocalIfNewer();
         return;
       } catch { /* sitedeki dosyaya geç */ }
     }
@@ -1299,11 +1300,40 @@
     if (f) {
       try { S.edits.saved = await readEditBody(f, pass); S.edits.state = 'ok'; } catch { S.edits.state = 'unreadable'; }
     }
-    // Bu tarayıcıdan az önce kaydedilmiş, henüz yayına çıkmamış hal daha yeniyse onu kullan
+    useLocalIfNewer();
+  }
+  // Bu tarayıcıdan kaydedilmiş ama GitHub'a/siteye ulaşmamış hal daha yeniyse o kullanılır (kaybolmaz)
+  function useLocalIfNewer() {
     try {
       const local = JSON.parse(store.get('duzeltme-son') || 'null');
-      if (local && local.savedAt && local.savedAt > (S.edits.saved.savedAt || '')) { S.edits.saved = local; S.edits.localOnly = true; }
+      if (local && local.savedAt && local.savedAt > (S.edits.saved.savedAt || '')) { S.edits.remoteBase = S.edits.saved; S.edits.saved = local; S.edits.localOnly = true; }
     } catch { /* yok say */ }
+  }
+  // Yalnızca bu tarayıcıda kalan düzeltmeleri GitHub'daki dosyayla birleştirip gönderir
+  async function pushLocalToGitHub() {
+    const gh = ghCfg();
+    if (!gh) { toast('Önce GitHub bağlantısını kurun.', 7000, true); return false; }
+    const local = S.edits.saved;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const cur = await ghGet(gh);
+      const remote = cur ? await readEditBody(cur.json, S.password) : { v: 1, orders: {} };
+      const body = {
+        v: 1, savedAt: new Date().toISOString(),
+        orders: { ...(remote.orders || {}), ...(local.orders || {}) },
+        ...(local.manual || remote.manual ? { manual: { ...(remote.manual || {}), ...(local.manual || {}) } } : {}),
+        ...(Array.isArray(local.groups) ? { groups: local.groups } : Array.isArray(remote.groups) ? { groups: remote.groups } : {}),
+      };
+      const res = await ghPut(gh, await encryptEdits(body), cur?.sha, `Sipariş düzeltmeleri: bu tarayıcıda kalan kayıtlar gönderildi${S.userName ? ` (${S.userName})` : ''}`);
+      if (res.ok) {
+        S.edits.saved = body; S.edits.localOnly = false; S.edits.justSaved = true;
+        try { store.set('duzeltme-son', JSON.stringify(body)); } catch { /* yok say */ }
+        reingest();
+        toast('Düzeltmeler GitHub\'a gönderildi. 1–2 dakika içinde herkes görür.', 7000);
+        return true;
+      }
+      if (res.status !== 409 && res.status !== 422) throw ghError(res, 'kaydetme');
+    }
+    throw new Error('Kayıt çakıştı, tekrar deneyin.');
   }
 
   // Kayıtlı + taslak düzeltmeleri birleştirir (taslakta null = düzeltmeyi kaldır)
@@ -1435,7 +1465,7 @@
     if (S.updateReady) msgs.push(`<b>Yeni veriler var.</b> ${esc(S.updateReady)} <button class="btn sm" data-sync="reload">Yenile</button>`);
     const np = pendingCount();
     if (np) msgs.push(`<b>Bu tarayıcıda kaydedilmemiş ${n0(np)} düzeltme var.</b> Diğer kullanıcılar bunları görmez, bu yüzden rakamlarınız onlarınkinden farklıdır. <button class="btn sm" data-sync="save">Aylık ekrana git ve kaydet</button> <button class="btn sm" data-sync="drop">Taslağı sil</button>`);
-    if (S.edits.localOnly) msgs.push(`<b>Son kaydettiğiniz düzeltmeler yalnızca bu tarayıcıda.</b> GitHub'a gönderilmedi (dosya olarak indirildi). Diğer kullanıcılar ${S.edits.saved.savedAt ? `${esc(new Date(S.edits.saved.savedAt).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} tarihli ` : ''}bu düzeltmeleri görmez. <button class="btn sm" data-sync="gh">GitHub bağlantısını kur</button> <button class="btn sm" data-sync="dl">Dosyayı yeniden indir</button>`);
+    if (S.edits.localOnly) msgs.push(`<b>Son kaydettiğiniz düzeltmeler yalnızca bu tarayıcıda.</b> GitHub'a gönderilmedi (dosya olarak indirildi). Diğer kullanıcılar ${S.edits.saved.savedAt ? `${esc(new Date(S.edits.saved.savedAt).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} tarihli ` : ''}bu düzeltmeleri görmez. ${ghCfg() ? '<button class="btn sm" data-sync="push">Şimdi GitHub\'a gönder</button>' : '<button class="btn sm" data-sync="gh">GitHub bağlantısını kur</button>'} <button class="btn sm" data-sync="dl">Dosyayı yeniden indir</button>`);
     el.innerHTML = msgs.map((m) => `<div class="sync-msg">${m}</div>`).join('');
     el.hidden = !msgs.length;
   }
@@ -1455,6 +1485,9 @@
       } else if (a === 'drop') {
         if (!confirm('Bu tarayıcıdaki kaydedilmemiş düzeltmeler silinsin mi?')) return;
         S.edits.pending = {}; S.edits.pendingManual = {}; S.edits.pendingGroups = undefined; saveDraft(); reingest();
+      } else if (a === 'push') {
+        b.disabled = true;
+        try { await pushLocalToGitHub(); } catch (err) { toast(err.message || 'Gönderilemedi.', 9000, true); } finally { b.disabled = false; }
       } else if (a === 'dl') {
         downloadJson(await encryptEdits(S.edits.saved), 'duzeltmeler.json');
         toast('duzeltmeler.json indirildi. GitHub\'da docs/data klasörüne yükleyin; sonra herkes görür.', 9000);
@@ -1642,7 +1675,10 @@
         store.set('gh-ayar', JSON.stringify(c));
         msg.className = 'sub ok'; msg.textContent = `Bağlandı: ${name}. Düzeltmeler artık doğrudan GitHub'a kaydedilecek.`;
         $('#a-gh-token').value = '';
+        // Bu tarayıcıda kalmış (GitHub'a gitmemiş) düzeltmeler varsa hemen gönderilir
+        if (S.edits.localOnly) { msg.textContent += ' Bu tarayıcıda kalan düzeltmeler gönderiliyor…'; await pushLocalToGitHub(); msg.textContent = `Bağlandı: ${name}. Bu tarayıcıda kalan düzeltmeler GitHub'a gönderildi.`; }
         renderMonthList(L.src);
+        updateSyncBanner();
       } catch (err) { msg.className = 'k-err'; msg.textContent = err.message; }
     };
     $('#a-gh-remove').onclick = () => { store.del('gh-ayar'); fillGh(); $('#a-gh-msg').className = 'sub'; $('#a-gh-msg').textContent = 'Bağlantı bu tarayıcıdan kaldırıldı.'; renderMonthList(L.src); };
