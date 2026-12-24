@@ -298,6 +298,10 @@
   const VIEWS = ['gunluk', 'aylik', 'detay', 'iade-iptal', 'karsilastirma'];
 
   function startApp() {
+    bindSyncBanner();
+    updateSyncBanner();
+    setInterval(checkForUpdates, 3 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdates(); });
     const u = S.manifest.updatedAt ? new Date(S.manifest.updatedAt) : null;
     if (u) {
       $('#updated').textContent = `Güncellendi: ${u.toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
@@ -1284,20 +1288,21 @@
     if (gh) {
       try {
         const r = await ghGet(gh);
-        if (r) { S.edits.saved = await readEditBody(r.json, pass); S.edits.state = 'ok'; }
+        if (r) { S.edits.saved = await readEditBody(r.json, pass); S.edits.state = 'ok'; S.edits.sig = r.sha || ''; }
         else S.edits.state = 'ok';
         return;
       } catch { /* sitedeki dosyaya geç */ }
     }
     let f = null;
     try { f = await getJson('data/duzeltmeler.json'); } catch { f = null; }
+    S.edits.siteSig = editSig(f);
     if (f) {
       try { S.edits.saved = await readEditBody(f, pass); S.edits.state = 'ok'; } catch { S.edits.state = 'unreadable'; }
     }
     // Bu tarayıcıdan az önce kaydedilmiş, henüz yayına çıkmamış hal daha yeniyse onu kullan
     try {
       const local = JSON.parse(store.get('duzeltme-son') || 'null');
-      if (local && local.savedAt && local.savedAt > (S.edits.saved.savedAt || '')) S.edits.saved = local;
+      if (local && local.savedAt && local.savedAt > (S.edits.saved.savedAt || '')) { S.edits.saved = local; S.edits.localOnly = true; }
     } catch { /* yok say */ }
   }
 
@@ -1418,6 +1423,63 @@
   function reingest() {
     ingest(applyEdits(S.rawOrders));
     render();
+    updateSyncBanner();
+  }
+
+  // ---------- Herkes aynı veriyi görsün: uyarılar ve güncelleme kontrolü ----------
+  const editSig = (f) => (f ? String(f.iv || f.savedAt || JSON.stringify(f).length) : '');
+  function updateSyncBanner() {
+    const el = $('#sync-banner');
+    if (!el) return;
+    const msgs = [];
+    if (S.updateReady) msgs.push(`<b>Yeni veriler var.</b> ${esc(S.updateReady)} <button class="btn sm" data-sync="reload">Yenile</button>`);
+    const np = pendingCount();
+    if (np) msgs.push(`<b>Bu tarayıcıda kaydedilmemiş ${n0(np)} düzeltme var.</b> Diğer kullanıcılar bunları görmez, bu yüzden rakamlarınız onlarınkinden farklıdır. <button class="btn sm" data-sync="save">Aylık ekrana git ve kaydet</button> <button class="btn sm" data-sync="drop">Taslağı sil</button>`);
+    if (S.edits.localOnly) msgs.push(`<b>Son kaydettiğiniz düzeltmeler yalnızca bu tarayıcıda.</b> GitHub'a gönderilmedi (dosya olarak indirildi). Diğer kullanıcılar ${S.edits.saved.savedAt ? `${esc(new Date(S.edits.saved.savedAt).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} tarihli ` : ''}bu düzeltmeleri görmez. <button class="btn sm" data-sync="gh">GitHub bağlantısını kur</button> <button class="btn sm" data-sync="dl">Dosyayı yeniden indir</button>`);
+    el.innerHTML = msgs.map((m) => `<div class="sync-msg">${m}</div>`).join('');
+    el.hidden = !msgs.length;
+  }
+  function bindSyncBanner() {
+    const el = $('#sync-banner');
+    if (!el) return;
+    el.addEventListener('click', async (e) => {
+      const b = e.target.closest('button[data-sync]');
+      if (!b) return;
+      const a = b.dataset.sync;
+      if (a === 'reload') location.reload();
+      else if (a === 'save' || a === 'gh') {
+        go('aylik');
+        if (!S.a.list.edit) $('#a-edit-toggle')?.click();
+        if (a === 'gh') { const p = $('#a-gh'); if (p) { p.hidden = false; p.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }
+        else $('#a-edit-save')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else if (a === 'drop') {
+        if (!confirm('Bu tarayıcıdaki kaydedilmemiş düzeltmeler silinsin mi?')) return;
+        S.edits.pending = {}; S.edits.pendingManual = {}; S.edits.pendingGroups = undefined; saveDraft(); reingest();
+      } else if (a === 'dl') {
+        downloadJson(await encryptEdits(S.edits.saved), 'duzeltmeler.json');
+        toast('duzeltmeler.json indirildi. GitHub\'da docs/data klasörüne yükleyin; sonra herkes görür.', 9000);
+      }
+    });
+  }
+  // Açık bırakılan sayfalar için: birkaç dakikada bir yeni veri / düzeltme / sürüm var mı?
+  async function checkForUpdates() {
+    if (document.hidden || S.updateReady) return;
+    try {
+      const reasons = [];
+      const m = await getJson('data/manifest.json');
+      if (m.updatedAt && m.updatedAt !== S.manifest.updatedAt) reasons.push('Entegra\'dan yeni siparişler geldi.');
+      let f = null;
+      try { f = await getJson('data/duzeltmeler.json'); } catch { f = null; }
+      const sig = editSig(f);
+      if (S.edits.siteSig !== undefined && sig && sig !== S.edits.siteSig && !S.edits.justSaved) reasons.push('Başka bir kullanıcı düzeltme kaydetti.');
+      try {
+        const html = await (await fetch(`index.html?t=${Date.now()}`, { cache: 'no-store' })).text();
+        const v = (html.match(/app\.js\?v=([\w.-]+)/) || [])[1];
+        const curV = (document.querySelector('script[src*="app.js"]')?.getAttribute('src').match(/v=([\w.-]+)/) || [])[1];
+        if (v && curV && v !== curV) reasons.push('Uygulamanın yeni sürümü yayında.');
+      } catch { /* yok say */ }
+      if (reasons.length) { S.updateReady = reasons.join(' '); updateSyncBanner(); }
+    } catch { /* çevrimdışı vb. */ }
   }
 
   // Bir satırı düzelt: değer orijinaline eşitse düzeltme kaldırılır
@@ -1512,7 +1574,7 @@
           const remote = cur ? await readEditBody(cur.json, S.password) : { v: 1, orders: S.edits.saved.orders || {} };
           const body = { v: 1, savedAt: meta.at, orders: mergeEdits(remote.orders, S.edits.pending, meta), ...groupsField(remote), ...manualField(remote, meta) };
           const res = await ghPut(gh, await encryptEdits(body), cur?.sha, `Sipariş düzeltmesi: ${n} satır${S.userName ? ` (${S.userName})` : ''}`);
-          if (res.ok) { S.edits.saved = body; done = true; }
+          if (res.ok) { S.edits.saved = body; S.edits.localOnly = false; S.edits.justSaved = true; done = true; }
           else if (res.status !== 409 && res.status !== 422) throw ghError(res, 'kaydetme');
         }
         if (!done) throw new Error('Kayıt sırasında başka bir değişiklikle çakıştı. Tekrar deneyin.');
@@ -1521,6 +1583,7 @@
         const body = { v: 1, savedAt: meta.at, orders: mergeEdits(S.edits.saved.orders, S.edits.pending, meta), ...groupsField(S.edits.saved), ...manualField(S.edits.saved, meta) };
         downloadJson(await encryptEdits(body), 'duzeltmeler.json');
         S.edits.saved = body;
+        S.edits.localOnly = true;
         toast('duzeltmeler.json indirildi. GitHub\'da docs/data klasörüne yükleyin.', 9000);
       }
       try { store.set('duzeltme-son', JSON.stringify(S.edits.saved)); } catch { /* yok say */ }
